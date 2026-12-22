@@ -1,0 +1,3 @@
+# 本目录是单包工作区；此文件在 pnpm 11 中承载安装设置。
+allowBuilds:
+  esbuild: true
