@@ -26,7 +26,13 @@ export function createRouteRegistrar(ctx: HostContext, addDisposer: (d: () => vo
         registeredPaths[route.path] = true;
         logInfo('route registered: ' + route.path);
       } catch (error) {
-        logError('route register failed: ' + route.path);
+        // 幂等：热重载残留时旧实例仍在服务同名路由（duplicate/already）→ 视为已在服务
+        const msg = String((error && (error as Error).message) || error);
+        if (/duplicate|already/i.test(msg)) {
+          logInfo('route already served (previous instance): ' + route.path);
+        } else {
+          logError('route register failed: ' + route.path + ' ' + msg);
+        }
       }
     }
   };

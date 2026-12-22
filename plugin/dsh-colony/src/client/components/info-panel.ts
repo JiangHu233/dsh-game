@@ -5,7 +5,7 @@ import React from 'react';
 const h = React.createElement;
 import { styles } from '../styles/styles';
 import { WIRE_KINDS, SESSION_CONFIG_FIELDS, CONFIG_FIELDS, defOfBuilding } from '../game/registry-glue';
-import { pendingKindLabel, statusColor, snippet } from '../game/helpers';
+import { pendingKindLabel, statusColor, statusBadge, snippet } from '../game/helpers';
     function InfoPanel(props) {
       const target = props.target;
       const [pos, setPos] = React.useState(null);

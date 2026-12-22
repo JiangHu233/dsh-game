@@ -6,6 +6,7 @@ const h = React.createElement;
 import { styles } from '../styles/styles';
 import { Body } from '../pages/body';
 import { tr } from '../i18n/dict';
+import { useClock } from '../game/helpers';
     function ColonyView(props) {
       const now = useClock();
       const hasHooks = Boolean(props && props.useWorkspaces && props.useSessions);

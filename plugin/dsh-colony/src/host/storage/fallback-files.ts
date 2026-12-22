@@ -15,6 +15,9 @@ import { logWarn } from '../log';
 
 const FILE_NAME = DOMAIN_NAME + '.json';
 
+/** 降级失败只告警一次（awareness/scan 每 10s 调用，避免刷屏）。 */
+let warnedFallback = false;
+
 /** 从某文件路径向上找最近的 package.json 所在目录（包根）。 */
 export function findPackageRoot(fromFile: string): string | null {
   let dir = fromFile;
@@ -60,6 +63,9 @@ export async function loadSavesRaw(): Promise<Record<string, unknown>> {
       // 试下一个候选路径
     }
   }
-  logWarn('awareness: saves file not found at: ' + candidates.join(' | '));
+  if (!warnedFallback) {
+    warnedFallback = true;
+    logWarn('awareness: saves file fallback unavailable (candidates: ' + candidates.join(' | ') + '); 仅内存缓存可用');
+  }
   return {};
 }

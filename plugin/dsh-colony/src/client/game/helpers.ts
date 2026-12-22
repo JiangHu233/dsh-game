@@ -4,6 +4,7 @@
 import React from 'react';
 const h = React.createElement;
 import { BUILDINGS, defOf } from '../../shared/definitions/buildings';
+import { REGISTRY } from './registry-glue';
 import type { ColonyBucket } from '../../shared/bucket';
     /* ---------- shared helpers ---------- */
 

@@ -4,7 +4,8 @@
 import React from 'react';
 const h = React.createElement;
 import { styles } from '../styles/styles';
-import { pendingKindLabel, snippet, sessionsInColony, workspaceKey } from '../game/helpers';
+import { pendingKindLabel, snippet, sessionsInColony, workspaceKey, useClock, statusBadge } from '../game/helpers';
+import { WIRE_KINDS } from '../game/registry-glue';
 import { tr } from '../i18n/dict';
     function HudOverlay(props) {
       const now = useClock();
