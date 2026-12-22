@@ -271,19 +271,22 @@ test('driver.manualReset：清除一次性耗尽', async () => {
   const buckets: Record<string, StoredBucket> = {
     ws1: { placed: [], overrides: {}, wires: [], sessionConfigs: {}, dismissedSessionIds: [], camera: { x: 0, y: 0, zoom: 28 } },
   };
+  const lifecycle = new Lifecycle();
   const runtime = new AutomationRuntime({
     ctx: fakeCtx(),
-    lifecycle: new Lifecycle(),
+    lifecycle,
     getDomain: () => null,
     loadAllBuckets: async () => buckets,
     patchBucket: async () => {},
   });
-  // 直接注入耗尽态（模拟上次会话遗留）
-  (runtime as unknown as { states: Map<string, { exhausted: Record<string, number> }> }).states.set('ws1', { exhausted: { b1: 1 } } as never);
+  // 直接注入完整耗尽态（模拟上次会话遗留）
+  const fullState = { ...{ levels: {}, latch: {}, counters: {}, delayUntil: {}, levelMem: {}, busyMem: {}, probe: {}, switchPass: {} }, exhausted: { b1: 1 } };
+  (runtime as unknown as { states: Map<string, typeof fullState> }).states.set('ws1', fullState);
   const r = await runtime.manualReset('ws1', 'b1');
   assert.deepEqual(r, { ok: true });
-  const state = (runtime as unknown as { states: Map<string, { exhausted: Record<string, number> }> }).states.get('ws1');
+  const state = (runtime as unknown as { states: Map<string, typeof fullState> }).states.get('ws1');
   assert.equal(state && state.exhausted['b1'], undefined);
+  lifecycle.dispose();
 });
 
 test('readBody：拼接请求体', async () => {
