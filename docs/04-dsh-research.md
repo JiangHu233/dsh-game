@@ -227,3 +227,53 @@
   失败降级 503。另：sessionController Host 服务全家桶已实勘
   （create/prompt/rename/projections/state/wait/…，签名见
   Service.listService sessionController）—— Host 半可直接驱动会话。
+
+## 四、Host 侧自动化运行时实勘（2026-12-22，D 阶段前置验证）
+
+目标：殖民地信号自动化迁 Host 常驻所需的能力清单。方法：app.asar 只读实勘
+（search/cat src），行号为 asar 内 src 文件实际行。**结论：全部能力可得，
+且状态获取是事件驱动/投影直读，无需轮询。**
+
+### 1. 会话操作（Host → 会话，全验证 ✓）
+
+| 操作 | 签名 | 出处 |
+|---|---|---|
+| 切模型 | `sessionController.selectModel(request): Promise<SessionSelectModelValue>` | dsh-api-session-controller/src/commands.ts:165（@Remote 'selectModel' src/index.ts:248） |
+| 发提示词/取消/创建/状态 | sessionController.prompt / cancel / create / state / list / events | V4.1 已录；src/index.ts @Remote 面 |
+| 模型判活 | **`llm.isModelInCatalog(provider, model): Promise<boolean>`**（未注册 provider 或目录不含 → false） | dsh-llm/src/index.ts:741 —— 探测建筑的原语 |
+
+### 2. 会话状态口径（Host 侧等价物）
+
+| 页面侧（useSessionStatus 折叠） | Host 侧等价 | 出处 |
+|---|---|---|
+| running | `ctx.on('agent/status', ({agent, status}) => …)`（session-controller 借此发 `api-session/status`）；`sessionController.state()` → running | session-controller src/index.ts:169-170、state/controller.ts:142 |
+| pendingInteraction{kind} | **会话投影 `'userQuestions'`**：`{active: PendingUserQuestion[]（state 'open'）, settled}` → question/plan-review；**待审批经 `approval/request` waterfall 监听**（agent-scoped 观察者：记录开启、next() resolve 后移除） | dsh-user-questions/src/index.ts:150-151 + projection.ts:332（key 'userQuestions'）；dsh-cordis-host-runner/src/api-catalog.ts:6718 |
+| completed（完成未读） | 完成沿 = `turn/end` 且 `reason.kind !== 'error'`（completed/aborted/blocked…）；**失败沿 = reason.kind === 'error'**（LlmFailure 结构化） | dsh-session/src/types.ts:298 + TurnEndReasonMap:201-230 |
+| — | 投影 `'turnBoundary'`：`{openTurnStartSeq(nullable), lastTurn, …}`（有开 turn = 忙的辅助判据） | dsh-agent/src/projection.ts:21-24 |
+| ❗ approvalState 投影 | 只有 `{policy, turnOpen}`，**不含待批清单** —— 待批必须走 waterfall 监听，不能用该投影 | dsh-user-approval/src/index.ts:84-110 |
+
+未读（unread）本质是“哪个页面看过”的客户端已读跟踪（client-ui-session-status
+src/index.ts:21 记录 completedTurn/readTurn/failed），Host 无对应物 —— 自动化的
+“完成”触发定义为 turn/end（非 error），与页面口径的差异记录在案。
+
+### 3. 投影读取与事件驱动（自动化运行时的驱动面 ✓）
+
+- **Host 直读投影**：`ctx.sessionProjections.getProjections(session, keys)`
+  （先例：api-session-controller src/list.ts:283、dsh-subagent src/list-children.ts:70）；
+  冷会话读缓存 `getProjectionsFromCache(header, keys)`。
+- **变更订阅**：`sessionProjections.onEventChanged(session, changes, seq)`
+  （api-session-controller src/control.ts:22）与 `onChanged(session, key)`
+  （dsh-experimental-client-ui-forge src/index.ts:1941）—— 事件驱动重扫描。
+- **插件可注册自有投影**：`ctx.sessionProjections.register(definition)`
+  纯函数 `apply(state, event)`（04 文档 §二既定）—— 运行时自注册
+  `'colonyTurnWatch'` 折叠 turn/end reason，即可同时获得完成沿与失败沿。
+- **文件指纹**：`workspaceFiles` read/list/stat/search + changes 流（04 文档 §一既录）。
+
+### 4. 对 D 阶段的设计输入
+
+1. 运行时驱动 = 事件（agent/status、投影 onChanged/onEventChanged、
+   approval/request waterfall、workspaceFiles changes）+ 0.5s 基础时钟兜底。
+2. 状态口径：busy = running || pendingQuestions>0 || pendingApprovals>0；
+   完成沿/失败沿由自注册 turn 投影给出。
+3. 探测 = `llm.isModelInCatalog`（真目录判活，替代页面“目录存在”近似）。
+4. approval 分量若 waterfall 观察有实现障碍，降级为 question 分量先行并记录差异。
