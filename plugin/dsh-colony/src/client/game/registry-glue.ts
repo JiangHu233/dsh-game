@@ -11,6 +11,8 @@ export const REGISTRY = {
   types: BUILDINGS as Record<string, BuildingDef>,
 };
 
+// portsIn/portsOut 别名由 shared 装载期归一化生成（buildings.ts），切刻画布直接可读。
+
 export { WIRE_KINDS };
 
 /** 建筑配置表单声明（V7.1 L233-255 原样移植；文案 F 阶段进字典）。 */

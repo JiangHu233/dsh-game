@@ -45,9 +45,12 @@ export interface BuildingDef {
   ports?: { in?: PortDecl[]; out?: PortDecl[] };
 }
 
-/** 装载期归一化后的建筑定义（端口坐标齐全）。 */
+/** 装载期归一化后的建筑定义（端口坐标齐全 + V7.1 portsIn/portsOut 别名）。 */
 export type NormalizedBuildingDef = BuildingDef & {
   ports: { in: NormalizedPort[]; out: NormalizedPort[] };
+  /** V7.1 兼容别名（与 ports.in/out 同一数组引用）：切刻画布按此名读端口。 */
+  portsIn: NormalizedPort[];
+  portsOut: NormalizedPort[];
 };
 
 const LOGIC = { color: '#58c470', fillTop: '#1d3f24', fill: '#16321e' } as const;
@@ -464,6 +467,9 @@ const BUILDING_TABLE: Record<string, BuildingDef> = {
 for (const [typeId, def] of Object.entries(BUILDING_TABLE)) {
   const normalized = normalizeDefPorts(def.ports);
   def.ports = normalized;
+  // V7.1 别名（切刻画布 CanvasView 按 portsIn/portsOut 读端口）
+  (def as NormalizedBuildingDef).portsIn = normalized.in;
+  (def as NormalizedBuildingDef).portsOut = normalized.out;
   const seen = new Set<string>();
   (['in', 'out'] as const).forEach((side) => {
     for (const p of normalized[side]) {

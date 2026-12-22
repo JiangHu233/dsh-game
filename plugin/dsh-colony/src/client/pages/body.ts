@@ -9,6 +9,7 @@ import { InfoPanel } from '../components/info-panel';
 import { BuildBar, WireColumn } from '../components/build-bar';
 import { HudOverlay, AlertsOverlay, SavesScreen, SessionOverlay } from '../components/overlays';
 import { ColonyFixedChatView, ColonyConversationStage } from '../components/chat';
+import { DialogErrorBoundary } from '../components/shell';
 import { REGISTRY, WIRE_KINDS, CONFIG_FIELDS, SESSION_CONFIG_FIELDS, typesOfCategory, searchTypes, defOfBuilding } from '../game/registry-glue';
 import { useClock, asArray, snippet, sessionRowsOf, pendingKindLabel, refineSessionRows, sessionsInColony, statusColor, statusBadge, formatTokenCount, ColonyIcon, computeLayout, defOfBuilding as defOfBuildingHelper } from '../game/helpers';
 import { tr } from '../i18n/dict';

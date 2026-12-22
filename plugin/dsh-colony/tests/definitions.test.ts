@@ -103,6 +103,16 @@ test('切换器：触发脉冲口 + 条件电平口，内容口为 any', () => {
   assert.equal(ins.find((p) => p.id === 'content2')!.kind, 'any');
 });
 
+test('portsIn/portsOut 别名存在且与 ports 同一数组（切刻画布契约）', () => {
+  for (const typeId of BUILDING_IDS) {
+    const def = BUILDINGS[typeId];
+    assert.ok(Array.isArray(def.portsIn), `${typeId} 缺 portsIn 别名`);
+    assert.ok(Array.isArray(def.portsOut), `${typeId} 缺 portsOut 别名`);
+    assert.equal(def.portsIn, def.ports.in, `${typeId} portsIn 应与 ports.in 同引用`);
+    assert.equal(def.portsOut, def.ports.out, `${typeId} portsOut 应与 ports.out 同引用`);
+  }
+});
+
 test('线材全集与展示参数', () => {
   assert.deepEqual(
     [...WIRE_KIND_IDS].sort(),
