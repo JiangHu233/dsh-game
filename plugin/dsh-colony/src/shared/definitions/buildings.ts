@@ -347,10 +347,11 @@ const BUILDING_TABLE: Record<string, BuildingDef> = {
     ...LOGIC,
     ports: {
       in: [
-        { id: 'content1', kind: 'any', label: '内容 1', x: 0, y: 0.2 },
-        { id: 'content2', kind: 'any', label: '内容 2', x: 0, y: 0.4 },
-        { id: 'cond', kind: 'signal', label: '条件电平', carrier: 'level', x: 0, y: 0.6 },
-        { id: 'trigger', kind: 'signal', label: '触发脉冲', carrier: 'pulse', x: 0, y: 0.8 },
+        // 内容口放上下两端（放行指示圈落在对应输入口上）；中间条件电平 + 触发脉冲
+        { id: 'content1', kind: 'any', label: '内容 1（上口）', x: 0, y: 0.2 },
+        { id: 'cond', kind: 'signal', label: '条件电平', carrier: 'level', x: 0, y: 0.4 },
+        { id: 'trigger', kind: 'signal', label: '触发脉冲', carrier: 'pulse', x: 0, y: 0.6 },
+        { id: 'content2', kind: 'any', label: '内容 2（下口）', x: 0, y: 0.8 },
       ],
       out: [{ id: 'out', kind: 'any', label: '放行输出', x: 1, y: 0.5 }],
     },

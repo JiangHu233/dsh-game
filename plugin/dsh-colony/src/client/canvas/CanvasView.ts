@@ -696,37 +696,44 @@ import { tr } from '../i18n/dict';
           });
         }
 
-        // 切换器选中态：上次放行的入口画发光环 + 「放行N」徽标
-        if (b.typeId === 'logic.switch2' && b.config && b.config.lastPass != null && z >= 16) {
-          const selY = b.config.lastPass === 0 ? 0.25 : 0.75;
-          const nx = sx;
-          const ny = sy + selY * ph;
-          const selColor = b.config.lastPass === 0 ? '#4fc47a' : '#e0a63c';
-          ctx.strokeStyle = selColor;
-          ctx.lineWidth = 2;
-          ctx.globalAlpha = 0.95;
-          ctx.beginPath();
-          ctx.arc(nx, ny, 6.5, 0, Math.PI * 2);
-          ctx.stroke();
-          // 徽标
-          const tag = '放行' + (b.config.lastPass === 0 ? '1' : '2');
-          ctx.font = '9px "Segoe UI", sans-serif';
-          const tagW = ctx.measureText(tag).width + 6;
-          ctx.fillStyle = 'rgba(10, 15, 26, 0.85)';
-          roundRectPath(ctx, nx - tagW - 8, ny - 7, tagW, 14, 4);
-          ctx.fill();
-          ctx.strokeStyle = selColor;
-          ctx.lineWidth = 1;
-          roundRectPath(ctx, nx - tagW - 8, ny - 7, tagW, 14, 4);
-          ctx.stroke();
-          ctx.fillStyle = selColor;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(tag, nx - 8 - tagW / 2, ny + 0.5);
-          ctx.textAlign = 'left';
-          ctx.textBaseline = 'alphabetic';
-          ctx.globalAlpha = 1;
+        // 切换器选中态：放行指示圈落在对应内容口的定义坐标上；
+        // 数据源 = Host 运行态 switchPass（运行态/配置态分离），回退 config.lastPass 兼容旧存档
+        if (b.typeId === 'logic.switch2' && z >= 16) {
+          const rtPass = props.runtimeState && props.runtimeState.switchPass && props.runtimeState.switchPass[b.id];
+          const lastPass = rtPass ? rtPass.pass : (b.config && b.config.lastPass);
+          if (lastPass != null) {
+            const swDef = defOfBuilding(b);
+            const wantId = lastPass === 0 ? 'content1' : 'content2';
+            const portDef = swDef && swDef.portsIn ? swDef.portsIn.find(function (p) { return p.id === wantId; }) : null;
+            const selY = portDef ? portDef.y : (lastPass === 0 ? 0.2 : 0.8);
+            const nx = sx;
+            const ny = sy + selY * ph;
+            const selColor = lastPass === 0 ? '#4fc47a' : '#e0a63c';
+            ctx.strokeStyle = selColor;
+            ctx.lineWidth = 2;
+            ctx.globalAlpha = 0.95;
+            ctx.beginPath();
+            ctx.arc(nx, ny, 6.5, 0, Math.PI * 2);
+            ctx.stroke();
+            const tag = '放行' + (lastPass === 0 ? '1' : '2') + (rtPass ? '' : '（旧）');
+            ctx.font = '9px "Segoe UI", sans-serif';
+            const tagW = ctx.measureText(tag).width + 6;
+            ctx.fillStyle = 'rgba(10, 15, 26, 0.85)';
+            roundRectPath(ctx, nx - tagW - 8, ny - 7, tagW, 14, 4);
+            ctx.fill();
+            ctx.strokeStyle = selColor;
+            ctx.lineWidth = 1;
+            roundRectPath(ctx, nx - tagW - 8, ny - 7, tagW, 14, 4);
+            ctx.stroke();
+            ctx.fillStyle = selColor;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(tag, nx - 8 - tagW / 2, ny + 0.5);
+          }
         }
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+        ctx.globalAlpha = 1;
 
         // status badge (ONI-style corner marker)
         let badge = null;

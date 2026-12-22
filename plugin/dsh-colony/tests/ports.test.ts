@@ -96,13 +96,16 @@ test('config.ports 非法值被忽略', () => {
   assert.deepEqual(cfg, { a: {} });
 });
 
-test('解析后的端口带 side 与坐标', () => {
+test('解析后的端口带 side 与坐标（切换器：内容口上下两端、中间条件/触发）', () => {
   const p = portsOf('logic.switch2');
   const cond = findPort(p, 'in', 'cond');
   assert.equal(cond.side, 'in');
   assert.equal(cond.x, 0);
-  assert.equal(cond.y, 0.6);
+  assert.equal(cond.y, 0.4);
   assert.equal(cond.multiIn, false);
   const content1 = findPort(p, 'in', 'content1');
+  assert.equal(content1.y, 0.2, '上口');
   assert.equal(content1.multiIn, true, "any 口恒为多线");
+  assert.equal(findPort(p, 'in', 'content2').y, 0.8, '下口');
+  assert.equal(findPort(p, 'in', 'trigger').y, 0.6);
 });
