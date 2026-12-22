@@ -1,0 +1,21 @@
+{
+  "name": "@local/dsh-colony",
+  "version": "0.3.3",
+  "private": true,
+  "type": "module",
+  "engines": { "dsh": "^0.3.0-rc.3" },
+  "dependencies": {
+    "zod": "^4.6.6"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": ["index.js", "client.js", "cordis.patch.yml", "locale/*.json", "docs", "icon.svg"],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": { "platform": "web" }
+  }
+}

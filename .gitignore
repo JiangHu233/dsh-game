@@ -1,0 +1,8 @@
+node_modules/
+.pnpm-store/
+.tmp-asar/
+.zcode/
+.idea/
+debug.log
+lib/
+.build/

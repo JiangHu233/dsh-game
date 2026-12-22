@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "DSH colony",
+    "description": "Colony-style panel for managing workspaces, sessions, skills and prompts on a grid.",
+    "detail": "docs/DETAIL.md"
+  }
+}
