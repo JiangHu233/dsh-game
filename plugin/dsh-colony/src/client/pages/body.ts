@@ -857,6 +857,21 @@ import { computePreview, collectPromptTexts, parseModelSpec, connectedModelSpec,
       // 线的当前传输内容（所有种类）：点选管线面板与编辑栏共用
       function wireContentOf(wire) {
         if (!wire) return '';
+        // 切换器输出线：内容随放行路动态切换，静态预览显示当前选中路
+        const swSrc = placedById[wire.from];
+        if (swSrc && swSrc.typeId === 'logic.switch2' && (wire.kind === 'model' || wire.kind === 'prompt')) {
+          const rt = runtimeSnap;
+          const sp = rt && rt.switchPass ? rt.switchPass[swSrc.id] : null;
+          const contentWires = (bucket.wires || []).filter(function (w2) { return w2.to === swSrc.id && w2.kind !== 'signal'; });
+          const cfg2 = (swSrc.config || {});
+          const selected = sp ? sp.pass ^ (cfg2.pass === '交叉' ? 1 : 0) : 0;
+          const cw = contentWires[Math.min(selected, Math.max(0, contentWires.length - 1))];
+          if (cw) {
+            const inner = wireContentOf(cw);
+            return '🔀 随放行路切换（当前第 ' + (selected + 1) + ' 路）：' + inner;
+          }
+          return '🔀 随放行路切换（暂无内容输入）';
+        }
         if (wire.kind === 'prompt') {
           if (typeof wire.text === 'string' && wire.text.trim()) return wire.text;
           const src = placedById[wire.from];
@@ -1051,10 +1066,20 @@ import { computePreview, collectPromptTexts, parseModelSpec, connectedModelSpec,
           setHint('殖民地不是管线端点');
           return;
         }
+        // 选源：校验出口（含概览隐藏口拦截）
         if (!connectFrom) {
+          const srcRaw = placedById[b.id];
+          const r = canConnect({
+            srcPorts: effectivePorts(b.typeId, def.ports, srcRaw && srcRaw.config),
+            dstPorts: { in: [], out: [] },
+            wires: bucket.wires,
+            attempt: { kind: connectKind, from: b.id, to: b.id },
+          });
+          void r;
           const outPorts = (def.ports && def.ports.out) || [];
-          if (!outPorts.some(function (p) { return p.kind === connectKind || p.kind === 'any'; })) {
-            setHint('该建筑不能输出「' + WIRE_KINDS[connectKind].label + '」');
+          const visibleOut = outPorts.filter(function (p) { return p.visible !== false; });
+          if (!visibleOut.some(function (p) { return p.kind === connectKind || p.kind === 'any'; })) {
+            setHint('该建筑不能输出「' + WIRE_KINDS[connectKind].label + '」（或该口已在概览接口中隐藏）');
             return;
           }
           setConnectFrom(b.id);
@@ -1065,30 +1090,36 @@ import { computePreview, collectPromptTexts, parseModelSpec, connectedModelSpec,
           setConnectFrom(null);
           return;
         }
-        const inPorts = (def.ports && def.ports.in) || [];
-        const matchedPort = inPorts.filter(function (p) {
-          return p.kind === connectKind || p.kind === 'any';
-        })[0] || null;
-        if (!matchedPort) {
-          setHint('「' + b.title + '」不接受「' + WIRE_KINDS[connectKind].label + '」输入');
-          return;
-        }
-        const multiOk = matchedPort.kind === 'any'
-          || (def.multiIn || []).indexOf(connectKind) !== -1;
-        const duplicate = bucket.wires.some(function (w) {
-          return w.kind === connectKind && w.from === connectFrom && w.to === b.id;
+        // 统一校验（shared canConnect）：隐藏口 / 脉冲→电平口 / 重复 / 单入口占用
+        const srcRaw = placedById[connectFrom];
+        const dstRaw = placedById[b.id];
+        const srcDef2 = defOfBuilding(srcRaw ? srcRaw.typeId : null);
+        const rejection = canConnect({
+          srcPorts: effectivePorts(srcRaw ? srcRaw.typeId : '', srcDef2 && srcDef2.ports, srcRaw && srcRaw.config),
+          dstPorts: effectivePorts(b.typeId, def.ports, dstRaw && dstRaw.config),
+          wires: bucket.wires,
+          attempt: { kind: connectKind, from: connectFrom, to: b.id },
         });
-        if (duplicate) {
-          setHint('该连线已存在，不必重复接入');
+        const rejectionHint = {
+          'self-loop': '不能连到自己',
+          'no-source-port': '源建筑没有可用的「' + WIRE_KINDS[connectKind].label + '」出口',
+          'no-target-port': '「' + b.title + '」不接受「' + WIRE_KINDS[connectKind].label + '」输入',
+          'port-hidden': '该端口已在概览「接口」中隐藏——切换模式后重新接线',
+          'pulse-to-level': '脉冲不能直接驱动电平输入，请接入锁存器转换',
+          'duplicate': '该连线已存在，不必重复接入',
+          'input-occupied': '「' + b.title + '」的该入端口已占用（一入口一内容；合成/槽位/任意类入口支持多线）',
+          'ok': '',
+        }[rejection] || '';
+        if (rejection !== 'ok') {
+          setHint(rejectionHint);
           return;
         }
+        const matchedPort = (def.ports && def.ports.in || []).filter(function (p) {
+          return (p.kind === connectKind || p.kind === 'any') && p.visible !== false;
+        })[0] || null;
         const sameKindCount = bucket.wires.filter(function (w) {
           return w.kind === connectKind && w.to === b.id;
         }).length;
-        if (sameKindCount > 0 && !multiOk) {
-          setHint('「' + b.title + '」的该入端口已占用（一入口一内容；合成/槽位/任意类入口支持多线）');
-          return;
-        }
         // V7.3：存档与本地状态共用同一条线对象（两次 Date.now() 可能不同 id → 分叉）
         const wire = {
           id: 'wire-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
@@ -1099,11 +1130,9 @@ import { computePreview, collectPromptTexts, parseModelSpec, connectedModelSpec,
         updateBucket({ wires: bucket.wires.concat([wire]) });
         setWires(bucket.wires.concat([wire]));
         setConnectFrom(null);
-        setHint(matchedPort.kind === 'any'
+        setHint(matchedPort && matchedPort.kind === 'any'
           ? '已接入「任意输入」第 ' + (sameKindCount + 1) + ' 路'
-          : (multiOk
-            ? '已接入第 ' + (sameKindCount + 1) + ' 条「' + WIRE_KINDS[connectKind].label + '」输入'
-            : ''));
+          : '');
       }
 
       React.useEffect(function () {
@@ -1534,13 +1563,15 @@ import { computePreview, collectPromptTexts, parseModelSpec, connectedModelSpec,
                 });
               },
               runtimeState: runtimeSnap,
-              onPortConfig: function (placedId, portId, patch) {
+              onPortConfig: function (placedId, patchMap) {
                 updateBucket({
                   placed: bucket.placed.map(function (bb) {
                     if (bb.id !== placedId) return bb;
                     const cfg = Object.assign({}, bb.config);
                     const ports = Object.assign({}, cfg.ports);
-                    ports[portId] = Object.assign({}, ports[portId] || {}, patch);
+                    Object.keys(patchMap).forEach(function (portId) {
+                      ports[portId] = Object.assign({}, ports[portId] || {}, patchMap[portId]);
+                    });
                     cfg.ports = ports;
                     return Object.assign({}, bb, { config: cfg });
                   }),

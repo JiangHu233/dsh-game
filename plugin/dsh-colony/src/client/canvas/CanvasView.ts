@@ -750,13 +750,26 @@ import { tr } from '../i18n/dict';
               ctx.textBaseline = 'middle';
               ctx.fillText(tag, nx - 8 - tagW / 2, ny + 0.5);
             } else {
-              // 静默：淡化轮廓，随管线图层一起退到背景
+              // 静默：淡化轮廓 + 低对比小徽标（选路状态常显，不随信号活跃丢失）
               ctx.strokeStyle = selColor;
               ctx.lineWidth = 1;
-              ctx.globalAlpha = 0.28;
+              ctx.globalAlpha = 0.45;
+              ctx.setLineDash([3, 3]);
               ctx.beginPath();
               ctx.arc(nx, ny, 5.5, 0, Math.PI * 2);
               ctx.stroke();
+              ctx.setLineDash([]);
+              const tag2 = '放行' + (lastPass === 0 ? '1' : '2');
+              ctx.font = '8px "Segoe UI", sans-serif';
+              const tagW2 = ctx.measureText(tag2).width + 5;
+              ctx.fillStyle = 'rgba(10, 15, 26, 0.55)';
+              roundRectPath(ctx, nx - tagW2 - 7, ny - 6, tagW2, 12, 3);
+              ctx.fill();
+              ctx.fillStyle = selColor;
+              ctx.globalAlpha = 0.75;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(tag2, nx - 7 - tagW2 / 2, ny + 0.5);
             }
           }
         }

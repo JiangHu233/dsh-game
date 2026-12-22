@@ -249,7 +249,7 @@ test('计数器：计满目标放电一次并清零', () => {
 test('探测：入口脉冲 → probe 动作；结果回填 → 按触发条件放电', () => {
   const placed = [
     b('S', 'sensor.file'),
-    b('P', 'probe.model', { config: { trigger: '可用时' } }),
+    b('P', 'probe.model', { config: { trigger: '可用时', ports: { pulse: { visible: true }, level: { visible: false } } } }),
     b('B', 'session.building'),
   ];
   const wires = [w('w1', 'signal', 'S', 'P'), w('w2', 'signal', 'P', 'B', { fromPort: 'pulse' })];
@@ -320,7 +320,7 @@ test('顺序切换器：触发脉冲按线序选路，交叉可选', () => {
   const mk = (cross?: string) => [
     b('PA', 'resource.prompt', { config: { text: '上口文本' } }),
     b('PB', 'resource.prompt', { config: { text: '下口文本' } }),
-    b('SW', 'logic.switch2', { config: cross ? { pass: cross } : {} }),
+    b('SW', 'logic.switch2', { config: Object.assign({ ports: { trigger: { visible: true }, cond: { visible: false } } }, cross ? { pass: cross } : {}) }),
     b('B', 'session.building', { boundSessionId: 'sB' }),
   ];
   const wires = (swId: string) => [

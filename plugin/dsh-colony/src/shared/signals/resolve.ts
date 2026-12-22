@@ -108,6 +108,9 @@ export function resolveGraph(placed: PlacedBuilding[], wires: Wire[]): ResolvedG
     }
     if (!outlet || !inlet || inlet.kind !== 'signal') continue;
 
+    // 概览隐藏的端口不收发信号线（接口分区的承诺）→ 判死线
+    if (!outlet.visible || !inlet.visible) continue;
+
     const sourceCarrier = outlet.carrier === 'level' ? 'level' : 'pulse';
     const inletCarrier = inlet.carrier === 'level' ? 'level' : 'pulse';
     const implicitBusy =

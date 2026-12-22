@@ -263,13 +263,17 @@ import { pendingKindLabel, statusColor, statusBadge, snippet } from '../game/hel
             }));
           });
         }
-        // 「接口」分区（信号系统 v2）：概览中开关端口显示、切换边沿/电平模式
+        // 「接口」分区（信号系统 v2）：概览中开关端口显示、切换边沿/电平模式；
+        // 互斥组（exclusiveGroup）渲染为模式切换行——组内恰一个口可见
         const portsDef = defOfBuilding(target.placed);
         const portsDecl = portsDef && portsDef.ports;
-        const hasConfigurable = portsDecl && portsDecl.in.concat(portsDecl.out).some(function (p) { return p.configurable; });
+        const allPorts = portsDecl ? portsDecl.in.concat(portsDecl.out) : [];
+        const hasConfigurable = allPorts.some(function (p) { return p.configurable; });
         if (hasConfigurable) {
           body.push(h('div', { style: styles.configSection }, '接口'));
-          portsDecl.in.concat(portsDecl.out).forEach(function (p) {
+          const groups = {};
+          allPorts.forEach(function (p) {
+            if (p.exclusiveGroup) { (groups[p.exclusiveGroup] = groups[p.exclusiveGroup] || []).push(p); return; }
             if (!p.configurable) return;
             const pcfg = (cfg.ports && cfg.ports[p.id]) || {};
             const visible = pcfg.visible !== undefined ? pcfg.visible : (p.configurable.visible ? p.configurable.visible.default : true);
@@ -280,7 +284,7 @@ import { pendingKindLabel, statusColor, statusBadge, snippet } from '../game/hel
                   type: 'checkbox',
                   checked: visible,
                   onChange: function (event) {
-                    props.onPortConfig(target.placed.id, p.id, { visible: event.target.checked });
+                    props.onPortConfig(target.placed.id, { [p.id]: { visible: event.target.checked } });
                   },
                 }),
                 (p.carrier === 'level' ? '📶 ' : '⚡ ') + p.label,
@@ -292,14 +296,34 @@ import { pendingKindLabel, statusColor, statusBadge, snippet } from '../game/hel
                 h('button', {
                   style: [styles.buildBtn, { marginLeft: 8, fontSize: 11, padding: '2px 8px' }],
                   onClick: function () {
-                    props.onPortConfig(target.placed.id, p.id, { mode: mode === 'level' ? 'edge' : 'level' });
+                    props.onPortConfig(target.placed.id, { [p.id]: { mode: mode === 'level' ? 'edge' : 'level' } });
                   },
                 }, '切换'),
               ));
             }
           });
+          // 互斥组 → 模式切换行
+          Object.keys(groups).forEach(function (gid) {
+            const list = groups[gid];
+            if (list.length < 2) return;
+            const shown = list.find(function (p) { return p.visible; }) || list[0];
+            const other = list.find(function (p) { return p !== shown; });
+            const icon = function (p) { return p.carrier === 'level' ? '📶 ' : (p.carrier === 'pulse' ? '⚡ ' : ''); };
+            body.push(h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)', margin: '4px 0' } },
+              '模式：' + icon(shown) + shown.label,
+              h('button', {
+                style: [styles.buildBtn, { marginLeft: 8, fontSize: 11, padding: '2px 8px' }],
+                onClick: function () {
+                  const patch = {};
+                  patch[shown.id] = { visible: false };
+                  patch[other.id] = { visible: true };
+                  props.onPortConfig(target.placed.id, patch);
+                },
+              }, '切到 ' + icon(other) + other.label),
+            ));
+          });
           body.push(h('div', { style: styles.islandHint },
-            '接口改动即刻生效：隐藏的端口不再收发信号线。'));
+            '接口改动即刻生效：隐藏的端口不收发信号线（已连的线将失效，需重连）。'));
         }
         // 一次性耗尽 → 复原入口（自动化不再激活，手动复原解锁）
         const rt = props.runtimeState;

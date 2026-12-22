@@ -347,10 +347,11 @@ const BUILDING_TABLE: Record<string, BuildingDef> = {
     ...LOGIC,
     ports: {
       in: [
-        // 内容口放上下两端（放行指示圈落在对应输入口上）；中间条件电平 + 触发脉冲
+        // 内容口放上下两端（放行指示圈落在对应输入口上）；
+        // 模式口二选一（概览「接口」切换）：条件电平（高=上口/低=下口，默认）或触发脉冲（第 N 根线放行第 N 路）。
         { id: 'content1', kind: 'any', label: '内容 1（上口）', x: 0, y: 0.2 },
-        { id: 'cond', kind: 'signal', label: '条件电平', carrier: 'level', x: 0, y: 0.4 },
-        { id: 'trigger', kind: 'signal', label: '触发脉冲', carrier: 'pulse', x: 0, y: 0.6 },
+        { id: 'cond', kind: 'signal', label: '条件电平', carrier: 'level', x: 0, y: 0.4, exclusiveGroup: 'switchMode', configurable: { visible: { default: true } } },
+        { id: 'trigger', kind: 'signal', label: '触发脉冲', carrier: 'pulse', x: 0, y: 0.6, exclusiveGroup: 'switchMode', configurable: { visible: { default: false } } },
         { id: 'content2', kind: 'any', label: '内容 2（下口）', x: 0, y: 0.8 },
       ],
       out: [{ id: 'out', kind: 'any', label: '放行输出', x: 1, y: 0.5 }],
@@ -370,8 +371,10 @@ const BUILDING_TABLE: Record<string, BuildingDef> = {
         { id: 'trig', kind: 'signal', label: '启动探测', carrier: 'pulse', multiIn: true },
       ],
       out: [
-        { id: 'level', kind: 'signal', label: '判定电平', carrier: 'level' },
-        { id: 'pulse', kind: 'signal', label: '触发信号', carrier: 'pulse' },
+        // 输出模式二选一（概览「接口」切换）：电平 = 判定保持（可用=高/不可用=低）；
+        // 脉冲 = 达到触发条件时放一个脉冲。默认电平（ADR-0045 判定保持语义）。
+        { id: 'level', kind: 'signal', label: '判定电平', carrier: 'level', exclusiveGroup: 'probeMode', configurable: { visible: { default: true } } },
+        { id: 'pulse', kind: 'signal', label: '触发信号', carrier: 'pulse', exclusiveGroup: 'probeMode', configurable: { visible: { default: false } } },
       ],
     },
   },

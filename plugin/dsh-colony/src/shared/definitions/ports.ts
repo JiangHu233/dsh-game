@@ -38,6 +38,11 @@ export interface PortDecl {
   inject?: boolean;
   defaultTemplate?: string;
   placeholders?: string[];
+  /**
+   * 互斥显示组（同组端口在概览中按「模式」二选一显示，恰一个 visible）。
+   * 隐藏口不收发信号线（resolveGraph 判死线）。
+   */
+  exclusiveGroup?: string;
   configurable?: PortConfigurableDecl;
 }
 
@@ -148,8 +153,8 @@ export function effectivePorts(
   config?: Record<string, unknown> | null,
 ): EffectivePorts {
   const portsCfg = resolvePortsConfig(typeId, config) || {};
-  const build = (side: PortSide, arr: PortDecl[]): EffectivePort[] =>
-    arr.map((p) => {
+  const build = (side: PortSide, arr: PortDecl[]): EffectivePort[] => {
+    const result = arr.map((p) => {
       const over = portsCfg[p.id] || {};
       const visible = p.configurable?.visible
         ? typeof over.visible === 'boolean'
@@ -174,6 +179,28 @@ export function effectivePorts(
         multiIn: p.multiIn === true || p.kind === 'any',
       };
     });
+    // 互斥组：组内显式选中的口可见，其余强制隐藏（显式配置优先于默认）
+    const groups = new Map<string, EffectivePort[]>();
+    result.forEach((p) => {
+      if (!p.exclusiveGroup) return;
+      const list = groups.get(p.exclusiveGroup) || [];
+      list.push(p);
+      groups.set(p.exclusiveGroup, list);
+    });
+    for (const list of groups.values()) {
+      const explicit = list.find((p) => typeof (portsCfg[p.id] || {}).visible === 'boolean' && (portsCfg[p.id] as { visible?: boolean }).visible === true);
+      if (explicit) {
+        list.forEach((p) => {
+          p.visible = p === explicit;
+        });
+      } else {
+        // 无显式选择：保证恰一个可见（定义默认值给出；多个默认可见时保第一个）
+        const shown = list.find((p) => p.visible);
+        if (shown) list.forEach((p) => { p.visible = p === shown; });
+      }
+    }
+    return result;
+  };
   return {
     in: build('in', (defPorts && defPorts.in) || []),
     out: build('out', (defPorts && defPorts.out) || []),

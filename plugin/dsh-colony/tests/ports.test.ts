@@ -109,3 +109,23 @@ test('解析后的端口带 side 与坐标（切换器：内容口上下两端�
   assert.equal(findPort(p, 'in', 'content2').y, 0.8, '下口');
   assert.equal(findPort(p, 'in', 'trigger').y, 0.6);
 });
+
+test('互斥组（探测器输出模式）：默认电平可见；显式选脉冲后恰一个可见', () => {
+  const dft = portsOf('probe.model');
+  assert.equal(findPort(dft, 'out', 'level').visible, true, '默认电平');
+  assert.equal(findPort(dft, 'out', 'pulse').visible, false, '默认脉冲隐藏');
+  const pulse = portsOf('probe.model', { ports: { pulse: { visible: true } } });
+  assert.equal(findPort(pulse, 'out', 'pulse').visible, true, '显式选脉冲');
+  assert.equal(findPort(pulse, 'out', 'level').visible, false, '组内电平自动隐藏');
+});
+
+test('互斥组（切换器模式口）：默认条件电平；显式选触发脉冲后互斥', () => {
+  const dft = portsOf('logic.switch2');
+  assert.equal(findPort(dft, 'in', 'cond').visible, true);
+  assert.equal(findPort(dft, 'in', 'trigger').visible, false);
+  const trig = portsOf('logic.switch2', { ports: { trigger: { visible: true } } });
+  assert.equal(findPort(trig, 'in', 'trigger').visible, true);
+  assert.equal(findPort(trig, 'in', 'cond').visible, false);
+  // 内容口不受组影响
+  assert.equal(findPort(trig, 'in', 'content1').visible, true);
+});
