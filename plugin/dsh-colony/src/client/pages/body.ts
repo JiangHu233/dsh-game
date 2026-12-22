@@ -326,56 +326,18 @@ import { computePreview, collectPromptTexts, parseModelSpec, connectedModelSpec,
         };
       }, []);
 
-      // 槽位认领：把父会话新派生的子代理分配给该会话接入的空闲槽位（连线即认领资格）
+      // 槽位认领（shared 修复版：同父双槽不认领同一子代理）
       React.useEffect(function () {
-        const claimed = {};
-        (bucket.placed || []).forEach(function (b) {
-          if (b.typeId === 'container.subagentSlot' && b.config && b.config.childId) {
-            claimed[b.config.childId] = b.id;
-          }
+        const r = assignSlotClaims({ childrenIdx: childrenIdx, placed: bucket.placed || [], wires: bucket.wires || [] });
+        if (!r.changes.length) return;
+        const bySlot = {};
+        r.changes.forEach(function (c) { bySlot[c.slotId] = c.childId; });
+        updateBucket({
+          placed: (bucket.placed || []).map(function (b) {
+            if (!(b.id in bySlot)) return b;
+            return Object.assign({}, b, { config: Object.assign({}, b.config, { childId: bySlot[b.id] }) });
+          }),
         });
-        const allChildIds = {};
-        Object.keys(childrenIdx).forEach(function (pid) {
-          (childrenIdx[pid] || []).forEach(function (c) { allChildIds[c.sessionId] = true; });
-        });
-        // 释放已消失的子代理认领
-        const staleSlots = (bucket.placed || []).filter(function (b) {
-          return b.typeId === 'container.subagentSlot' && b.config && b.config.childId
-            && !allChildIds[b.config.childId];
-        });
-        // 分配：每个父会话的新子代理 → 该会话接入的未认领槽位（按连线顺序）
-        const want = {};
-        (bucket.wires || []).forEach(function (w) {
-          if (w.kind !== 'subagentSlot') return;
-          const toB = buildingsById[w.to];
-          if (!toB || toB.kind !== 'placed' || toB.typeId !== 'session.building') return;
-          const parent = toB.boundSessionId;
-          if (!parent) return;
-          const slotB = placedById[w.from];
-          if (!slotB || slotB.config.childId) return;
-          const kids = (childrenIdx[parent] || []).filter(function (c) {
-            return !claimed[c.sessionId];
-          });
-          if (!kids.length) return;
-          want[slotB.id] = kids[0].sessionId;
-        });
-        const changes = {};
-        staleSlots.forEach(function (b) {
-          changes[b.id] = Object.assign({}, b.config, { childId: undefined });
-        });
-        Object.keys(want).forEach(function (sid) {
-          const b = placedById[sid];
-          changes[sid] = Object.assign({}, b.config, { childId: want[sid] });
-        });
-        if (Object.keys(changes).length) {
-          updateBucket({
-            placed: bucket.placed.map(function (b) {
-              return changes[b.id]
-                ? Object.assign({}, b, { config: Object.assign({}, b.config, changes[b.id]) })
-                : b;
-            }),
-          });
-        }
       }, [childrenIdx, bucket.placed, bucket.wires]);
       const switchOnRef = React.useRef({});
       const sensorFileRef = React.useRef({});
@@ -933,138 +895,37 @@ import { computePreview, collectPromptTexts, parseModelSpec, connectedModelSpec,
         return { provider: modelStr.slice(0, idx), model: modelStr.slice(idx + 1) };
       }
 
-      function sendPrompt(sessionId, text, modelSpec) {
-        const remote = state.remote;
-        if (!remote || !remote.session || !remote.session.prompt) {
-          setHint('消息通道不可用（ctx.remote 未挂载）');
-          return false;
-        }
-        const applyModel = (modelSpec && modelSpec.provider && modelSpec.model && remote.session.selectModel)
-          ? remote.session.selectModel({
-            sessionId: sessionId,
-            provider: modelSpec.provider,
-            model: modelSpec.model,
-          }).catch(function (err) {
-            setHint('模型选择失败（继续默认模型）：' + String((err && err.message) || err));
-          })
-          : Promise.resolve();
-        applyModel.then(function () {
-          return remote.session.prompt({
-            requestId: uuid(),
-            sessionId: sessionId,
-            mode: 'queue',
-            content: [{ type: 'text', text: text }],
-            clientTimeZone: (Intl && Intl.DateTimeFormat
-              ? Intl.DateTimeFormat().resolvedOptions().timeZone
-              : undefined),
-          });
-        }).then(function (res) {
-          if (!res || res.accepted === false) setHint('消息未被接受');
-        }).catch(function (err) {
-          setHint('发送失败：' + String((err && err.message) || err));
-        });
-        return true;
-      }
-
-      function bridgePost(path, body) {
-        return fetch(path, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        }).then(function (r) {
-          if (r.ok) return r.json();
-          return r.text().then(function (t) {
-            return Promise.reject(new Error('HTTP ' + r.status + (t ? ' ' + t.slice(0, 200) : '')));
-          });
-        });
-      }
-
-      function attemptCreate(attempts, index, onCreated, lastError) {
-        if (index >= attempts.length) {
-          setHint('创建失败：' + String((lastError && lastError.message) || lastError || '所有方式均被拒绝'));
-          return;
-        }
-        const sess = state.sessionsSvc;
-        if (!sess || !sess.create) {
-          attemptCreate(attempts, index + 1, onCreated, new Error('sessions.create 不可用'));
-          return;
-        }
-        sess.create(attempts[index]).then(function (sessionId) {
-          onCreated(sessionId);
-        }).catch(function (err) {
-          attemptCreate(attempts, index + 1, onCreated, err);
-        });
-      }
-
-      function connectedModelSpec(targetId) {
-        const wires = (bucket.wires || []).filter(function (w) {
-          return w.kind === 'model' && w.to === targetId;
-        });
-        for (let i = 0; i < wires.length; i++) {
-          const src = placedById[wires[i].from];
-          const spec = parseModelSpec(src && src.config && src.config.model);
-          if (spec) return spec;
-        }
-        return null;
-      }
-
-      function findReusableBlankId() {
-        try {
-          const byId = sessions && sessions.byId;
-          if (!byId) return null;
-          const keys = Object.keys(byId);
-          for (let i = 0; i < keys.length; i++) {
-            const row = byId[keys[i]];
-            if (row && row.blank && !row.archived
-              && (!row.cwd || sessionsInColony(row, currentColony && currentColony.path))) {
-              return keys[i];
-            }
-          }
-        } catch (error) { /* ignore */ }
-        return null;
-      }
-
-      function startPlacedSession(placedRaw) {
-        const cfg = (placedRaw && placedRaw.config) || {};
-        const text = placedPromptText(placedRaw);
-        const modelSpec = parseModelSpec(cfg.model) || connectedModelSpec(placedRaw.id);
-        const blankId = findReusableBlankId();
-        const attempts = [];
-        const realId = currentWs && (currentWs.id || currentWs.workspaceId);
-        const baseAttempt = { agentPreset: cfg.preset || undefined };
-        if (blankId) baseAttempt.sessionId = blankId;
-        if (realId) attempts.push(Object.assign({ workspaceId: realId }, baseAttempt));
-        if (currentWs && currentWs.path) attempts.push(Object.assign({ cwd: currentWs.path }, baseAttempt));
-        if (!attempts.length) attempts.push(baseAttempt);
-        attemptCreate(attempts, 0, function (sessionId) {
-          // 身份模型：建筑身份（placed id）终身不变——启动只把会话“认领”到本建筑
-          // （boundSessionId）。位置/连线/配置全挂在建筑 id 上，
-          // 因此绑定不会掉线、不会搬家，真删除连建筑一起拆。
-          updateBucket({
-            placed: bucket.placed.map(function (b) {
-              return b.id === placedRaw.id
-                ? Object.assign({}, b, { boundSessionId: sessionId })
-                : b;
-            }),
-          });
-          if (text) sendPrompt(sessionId, text, modelSpec);
-          else setHint('会话已创建，本建筑已认领');
-        });
-      }
-
-      // 统一激活语义（手动按钮与信号边沿共用）：
-      // 已认领 → 向同一会话重发 prompt（多次性复用，绝不另开新会话）；
-      // 未认领 → 创建真实会话并认领。
+      // 手动启动/激活 → Host 执行器（单一执行方；已认领重发、未认领创建由 Host 判断；
+      // 一次性耗尽由 Host 拦截，手动复原走 reset 路由）。
       function activatePlaced(raw) {
-        if (!raw) return;
-        if (raw.boundSessionId) {
-          const text = placedPromptText(raw);
-          if (!text) { setHint('未配置输入提示词'); return; }
-          sendPrompt(raw.boundSessionId, text, parseModelSpec((raw.config || {}).model) || connectedModelSpec(raw.id));
-        } else {
-          startPlacedSession(raw);
-        }
+        if (!raw || !currentKey) return;
+        setHint('⏳ 已请求 Host 激活…');
+        apiManual('activate', currentKey, raw.id).then(function (res) {
+          if (res && res.ok) setHint('✅ 已激活');
+          else setHint('激活失败：' + String((res && res.hint) || ''));
+          fetchState(true);
+        });
       }
+
+      // 🛰 Host 运行态镜像（只读）：电平/脉冲/耗尽/探测结果/切换器选中。
+      const [runtimeSnap, setRuntimeSnap] = React.useState(null);
+      React.useEffect(function () {
+        if (!currentKey) { setRuntimeSnap(null); return undefined; }
+        let alive = true;
+        function poll() {
+          apiGetRuntime().then(function (snap) {
+            if (!alive || !snap) return;
+            const st = snap.runtime && snap.runtime[currentKey];
+            const pulseIds = {};
+            const list = (snap.pulseListByWs && snap.pulseListByWs[currentKey]) || [];
+            list.forEach(function (p) { pulseIds[p] = Date.now(); });
+            setRuntimeSnap(Object.assign({}, st || {}, { pulseIds: pulseIds, snapAt: Date.now() }));
+          }).catch(function () {});
+        }
+        poll();
+        const timer = setInterval(poll, 2000);
+        return function () { alive = false; clearInterval(timer); };
+      }, [currentKey]);
 
       // 拆除语义（ADR-0034）：拆除 = 真删除。
       // 未认领 → 仅拆建筑与管线；已认领 → 归档（停止活动）+ 删除会话文件 + 拆建筑与管线。
@@ -1114,241 +975,6 @@ import { computePreview, collectPromptTexts, parseModelSpec, connectedModelSpec,
         });
       }
 
-      // 🛰 模型可用探测：读入线来源模型建筑的 provider/model，
-      // 对照模型目录判定可用性，按触发条件放电（目录存在=可用，静态探测）。
-      function probeModel(placedId) {
-        const raw = placedById[placedId];
-        if (!raw) return;
-        const wire = (bucket.wires || []).find(function (w) {
-          return w.kind === 'model' && w.to === placedId;
-        });
-        const src = wire ? placedById[wire.from] : null;
-        const modelStr = src && src.config && src.config.model;
-        if (!modelStr) {
-          setHint('🛰 未接入模型建筑，或模型建筑未配置模型');
-          return;
-        }
-        const slash = modelStr.indexOf('/');
-        const provider = slash > 0 ? modelStr.slice(0, slash) : modelStr;
-        const modelId = slash > 0 ? modelStr.slice(slash + 1) : '';
-        const catalogApi = state.remote && state.remote.models && state.remote.models.catalog;
-        if (!catalogApi) {
-          setHint('🛰 探测不可用（ctx.remote.models 未挂载）');
-          return;
-        }
-        setHint('🛰 正在探测 ' + modelStr + ' …');
-        Promise.resolve()
-          .then(function () { return catalogApi(); })
-          .then(function (res) {
-            const base = res && res.ok !== false ? (res.value || res) : null;
-            let found = false;
-            ((base && base.groups) || []).forEach(function (g) {
-              if ((g.id || '') === provider) {
-                (g.models || []).forEach(function (m) {
-                  if (m && m.id === modelId) found = true;
-                });
-              }
-            });
-            const trigger = (raw.config && raw.config.trigger) || '可用时';
-            const pass = trigger === '可用时' ? found : !found;
-            updateBucket({
-              placed: bucket.placed.map(function (b) {
-                return b.id === placedId
-                  ? Object.assign({}, b, { config: Object.assign({}, b.config, { result: found ? '可用' : '不可用', resultAt: Date.now() }) })
-                  : b;
-              }),
-            });
-            // V7.6：判定结果保持为电平 → 通知下游「条件电平」切换器实时重选
-            evaluateConditionalSwitchesFedBy(placedId);
-            if (pass) {
-              fireSensorSignal(placedId, '模型探测（' + modelStr + (found ? '·可用' : '·不可用') + '）');
-            } else {
-              setHint('🛰 ' + modelStr + (found ? ' 可用' : ' 不可用') + '（未达触发条件，不放电）');
-            }
-          })
-          .catch(function (err) {
-            setHint('🛰 探测失败：' + String((err && err.message) || err));
-          });
-      }
-
-      // 🔀 切换器：信号线边沿按「第 N 根信号线 → 放行第 N 路内容」下发下游会话
-      function releaseSwitch(raw, signalWire) {
-        const sigWires = (bucket.wires || []).filter(function (w) {
-          return w.kind === 'signal' && w.to === raw.id;
-        });
-        let wireIdx = sigWires.indexOf(signalWire);
-        if (wireIdx === -1) wireIdx = 0;
-        const promptWires = (bucket.wires || []).filter(function (w) {
-          return w.to === raw.id && w.kind !== 'signal';
-        });
-        if (!promptWires.length) {
-          setHint('🔀 切换器没有内容输入（接入两根提示词线）');
-          return;
-        }
-        const crossed = (raw.config && raw.config.pass === '交叉') ? 1 : 0;
-        const pass = (wireIdx === 0 ? 0 : 1) ^ crossed;
-        // 先持久化选中路径——外观指示与内容有效性解耦（内容为空也显示选了哪路）
-        updateBucket({
-          placed: bucket.placed.map(function (b) {
-            return b.id === raw.id
-              ? Object.assign({}, b, { config: Object.assign({}, b.config, { lastPass: pass, lastPassAt: Date.now() }) })
-              : b;
-          }),
-        });
-        const pw = promptWires[Math.min(pass, promptWires.length - 1)];
-        const src = placedById[pw.from];
-        if (!src) {
-          setHint('🔀 切换器内容源缺失');
-          return;
-        }
-        // 模型线源 → 放行动作 = 下游会话 selectModel（故障转移语义）
-        const isModelSrc = src.typeId === 'resource.model';
-        let content = '';
-        if (typeof pw.text === 'string' && pw.text.trim()) {
-          content = pw.text;
-        } else if (isModelSrc) {
-          content = (src.config && src.config.model) || '';
-        } else if (src.typeId === 'resource.prompt') {
-          content = (src.config && src.config.text) || '';
-        } else {
-          content = collectPromptTexts(src, 0).join('\n');
-        }
-        if (!content) {
-          setHint('🔀 切换器放行的内容为空');
-          return;
-        }
-        const downs = (bucket.wires || []).filter(function (w) { return w.from === raw.id; });
-        let sent = 0;
-        downs.forEach(function (w) {
-          const tb = buildingsById[w.to];
-          if (!tb) return;
-          if (tb.kind === 'placed' && tb.typeId === 'session.building' && tb.boundSessionId) {
-            if (isModelSrc) {
-              const spec = parseModelSpec(content);
-              const remote = state.remote;
-              if (spec && remote && remote.session && remote.session.selectModel) {
-                remote.session.selectModel({
-                  sessionId: tb.boundSessionId,
-                  provider: spec.provider,
-                  model: spec.model,
-                }).then(function () {
-                  setHint('🔀 已切换下游会话模型 → ' + content);
-                }).catch(function (err) {
-                  setHint('🔀 模型切换失败：' + String((err && err.message) || err));
-                });
-                pulseSignal(w.id);
-                sent += 1;
-              }
-            } else {
-              sendPrompt(tb.boundSessionId, content, parseModelSpec(src.config && src.config.model) || connectedModelSpec(raw.id));
-              pulseSignal(w.id);
-              sent += 1;
-            }
-          }
-        });
-        setHint(sent
-          ? (isModelSrc
-            ? '🔀 切换器放行模型 ' + content + ' → 下游 ' + sent + ' 个会话'
-            : '🔀 切换器放行内容 ' + (pass + 1) + ' → 下游 ' + sent + ' 个会话')
-          : '🔀 切换器放行内容 ' + (pass + 1) + '（下游没有已认领的会话建筑）');
-      }
-
-      // 🔀 条件电平模式（实时 if/else，ADR-0045）：条件线电平高=放行上口，低=放行下口。
-      // 选中支路翻转时才应用下游（⚡模型线=selectModel，提示词线=sendPrompt），防刷屏；
-      // 电平判定复用 signalLevelOfWire（开关 ON / 探针判活保持电平 / 会话运行中）。
-      function applyConditionalSwitch(raw) {
-        const cond = (bucket.wires || []).find(function (w) {
-          return w.kind === 'signal' && w.to === raw.id;
-        });
-        if (!cond) {
-          setHint('🔀 条件电平：未接入条件信号线（第 1 根信号线为条件）');
-          return;
-        }
-        const high = signalLevelOfWire(cond);
-        const selected = high ? 0 : 1;
-        const last = raw.config ? raw.config.lastPass : undefined;
-        if (last === selected) return; // 电平未翻转，保持现状（防刷屏）
-        const pw = (bucket.wires || []).filter(function (w) {
-          return w.to === raw.id && w.kind !== 'signal';
-        });
-        if (!pw.length) { setHint('🔀 条件电平：没有内容线（上/下口）'); return; }
-        const chosen = pw[Math.min(selected, pw.length - 1)];
-        const src = placedById[chosen.from];
-        if (!src) { setHint('🔀 条件电平：内容源缺失'); return; }
-        const isModelSrc = src.typeId === 'resource.model';
-        const content = isModelSrc ? ((src.config && src.config.model) || '')
-          : (src.typeId === 'resource.prompt' ? ((src.config && src.config.text) || '')
-            : collectPromptTexts(src, 0).join('\n'));
-        // 先持久化选中路径（函数式合并，保留探针 result 等其他字段的最新状态）
-        setSaves(function (prev) {
-          const b2 = prev[currentKey] || EMPTY_BUCKET;
-          const nextPlaced = (b2.placed || []).map(function (p) {
-            return p.id === raw.id
-              ? Object.assign({}, p, { config: Object.assign({}, p.config, { lastPass: selected, lastPassAt: Date.now() }) })
-              : p;
-          });
-          const out = Object.assign({}, prev);
-          out[currentKey] = Object.assign({}, b2, { placed: nextPlaced });
-          return out;
-        });
-        const downs = (bucket.wires || []).filter(function (w) { return w.from === raw.id; });
-        let sent = 0;
-        downs.forEach(function (w) {
-          const tb = buildingsById[w.to];
-          if (!tb) return;
-          if (tb.kind === 'placed' && tb.typeId === 'session.building' && tb.boundSessionId) {
-            if (isModelSrc) {
-              const spec = parseModelSpec(content);
-              const remote = state.remote;
-              if (spec && remote && remote.session && remote.session.selectModel) {
-                remote.session.selectModel({
-                  sessionId: tb.boundSessionId,
-                  provider: spec.provider,
-                  model: spec.model,
-                }).then(function () {
-                  setHint('🔀 条件' + (high ? '高' : '低') + ' → 已切换下游会话模型 → ' + content);
-                }).catch(function (err) {
-                  setHint('🔀 模型切换失败：' + String((err && err.message) || err));
-                });
-                pulseSignal(w.id);
-                sent += 1;
-              }
-            } else {
-              sendPrompt(tb.boundSessionId, content, parseModelSpec(src.config && src.config.model) || connectedModelSpec(raw.id));
-              pulseSignal(w.id);
-              sent += 1;
-            }
-          }
-        });
-        setHint('🔀 条件' + (high ? '高 → 上口' : '低 → 下口') + (sent ? '，已应用到下游 ' + sent + ' 路' : '（下游暂无已认领会话）'));
-      }
-
-      // 评估所有「条件线来自 sourceId」的条件电平切换器（探针判活完成后调用）
-      function evaluateConditionalSwitchesFedBy(sourceId) {
-        (bucket.wires || []).forEach(function (w) {
-          if (w.kind !== 'signal' || w.from !== sourceId) return;
-          const sw = placedById[w.to];
-          if (!sw || sw.typeId !== 'logic.switch2') return;
-          if ((sw.config && sw.config.mode) !== '条件电平') return;
-          applyConditionalSwitch(sw);
-        });
-      }
-
-      // 传感器下游派发（与信号边沿同一套下游语义：启动/解锁/会话激活）
-      // 传感器的观察目标解析：优先绑定会话，否则取接入的 sessionRef 线
-      // 来源建筑（会话建筑）当前认领的会话——连线即配置。
-      function resolveObservedSessionId(sensorRaw) {
-        if (sensorRaw.boundSessionId) return sensorRaw.boundSessionId;
-        const refWire = (bucket.wires || []).find(function (w) {
-          return w.kind === 'sessionRef' && w.to === sensorRaw.id;
-        });
-        if (!refWire) return null;
-        const src = placedById[refWire.from];
-        return (src && src.boundSessionId) || null;
-      }
-
-      // 批量拆除（框选拆除确认 / 概览面板一键拆除共用）：
-      // 建筑与管线先整批移除，已认领会话再逐个归档+真删除并汇报。
       function deconstructIds(ids) {
         const dropSet = {};
         ids.forEach(function (id) { dropSet[id] = true; });
@@ -1395,285 +1021,6 @@ import { computePreview, collectPromptTexts, parseModelSpec, connectedModelSpec,
             + (failMsg ? '（失败：' + failMsg + '）' : ''));
         });
       }
-
-      function fireSensorSignal(sensorId, label) {
-        const wires = (bucket.wires || []).filter(function (w) {
-          return w.kind === 'signal' && w.from === sensorId;
-        });
-        if (!wires.length) {
-          setHint('📡 ' + label + ' 触发（无下游信号连线）');
-          return;
-        }
-        let consumed = 0;
-        wires.forEach(function (w) {
-          const toB = buildingsById[w.to];
-          if (!toB) return;
-          pulseSignal(w.id);
-          if (toB.kind === 'placed') {
-            const raw = placedById[toB.id];
-            if (raw && raw.typeId === 'logic.switch2') {
-              if ((raw.config && raw.config.mode) === '条件电平') {
-                applyConditionalSwitch(raw);
-              } else {
-                releaseSwitch(raw, w);
-              }
-              consumed += 1;
-              return;
-            }
-            if (raw && raw.typeId === 'probe.model') {
-              // 探测建筑消费信号输入：边沿到达 → 启动探测
-              probeModel(raw.id);
-              consumed += 1;
-              return;
-            }
-            if (raw && raw.typeId === 'container.subagentSlot') {
-              // 派生信号：向槽位接入的父会话请求派生子代理
-              const pw2 = (bucket.wires || []).find(function (w2) {
-                return w2.kind === 'subagentSlot' && w2.from === raw.id;
-              });
-              const parentB = pw2 ? buildingsById[pw2.to] : null;
-              if (parentB && parentB.boundSessionId) {
-                sendPrompt(parentB.boundSessionId,
-                  '〔子代理槽】请按接入的子代理槽模板派生一个子代理执行任务。');
-                setHint('🤖 已请求父会话按槽位模板派生子代理');
-              } else {
-                setHint('🤖 槽位未接入已认领的会话建筑，无法请求派生');
-              }
-              consumed += 1;
-              return;
-            }
-            const trigger = (raw && raw.config && raw.config.trigger) || '启动';
-            if (trigger !== '启动') {
-              setHint('🔓 信号：' + (toB.title || '建筑') + '（等待人工启动）');
-            } else if (raw) {
-              activatePlaced(raw);
-            }
-          } else if (toB.kind === 'session') {
-            const scfg = (bucket.sessionConfigs || {})[toB.id] || {};
-            const modelSpec = parseModelSpec(scfg.model) || connectedModelSpec(toB.id);
-            if (scfg.prompt) sendPrompt(toB.id, scfg.prompt, modelSpec);
-            else sendPrompt(toB.id, '（信号自动激活）继续', modelSpec);
-          }
-        });
-        // 切换器已给出更具体的结果提示，不再用总结提示覆盖它
-        if (!consumed) setHint('📡 ' + label + ' 触发 → 下游 ' + wires.length + ' 项');
-      }
-
-      // 会话状态传感器：绑定会话达到配置条件（完成/失败/待决策）的上升沿触发
-      React.useEffect(function () {
-        const sensors = (bucket.placed || []).filter(function (b) {
-          return b.typeId === 'sensor.session';
-        });
-        if (!sensors.length) return;
-        const prev = sensorPrevRef.current;
-        sensors.forEach(function (b) {
-          const observedId = resolveObservedSessionId(b);
-          if (!observedId) { prev[b.id] = false; return; }
-          const row = rows.find(function (r) { return r.id === observedId; });
-          const trigger = (b.config && b.config.trigger) || '完成';
-          const now = !row ? false
-            : trigger === '失败' ? Boolean(row.failed)
-            : trigger === '待决策' ? Boolean(row.pendingInteraction)
-            : (!row.running && Boolean(row.completed));
-          const was = prev[b.id];
-          if (was === false && now === true) fireSensorSignal(b.id, '会话状态传感器');
-          prev[b.id] = now;
-        });
-      }, [rows, bucket.placed, bucket.wires]);
-
-      // 🚦 手动开关接入运行时（V7.5）：输出拨到 ON 的上升沿向下游放电（OFF→ON）
-      React.useEffect(function () {
-        const switches = (bucket.placed || []).filter(function (b) {
-          return b.typeId === 'logic.switch';
-        });
-        if (!switches.length) return;
-        const prev = switchOnRef.current;
-        switches.forEach(function (b) {
-          const on = Boolean(b.config && b.config.on);
-          const was = prev[b.id];
-          if (was !== undefined && was !== on && on) {
-            fireSensorSignal(b.id, '手动开关');
-          }
-          prev[b.id] = on;
-        });
-      }, [bucket.placed]);
-
-      // 文件变更传感器：轮询绑定会话 scope 的目录快照，指纹变化即触发
-      React.useEffect(function () {
-        const sensors = (bucket.placed || []).filter(function (b) {
-          return b.typeId === 'sensor.file';
-        });
-        if (!sensors.length) return undefined;
-        const wf = state.remote && state.remote.workspaceFiles;
-        if (!wf || !wf.list) {
-          setHint('📁 文件变更传感器需要 ctx.remote.workspaceFiles（未挂载）');
-          return undefined;
-        }
-        let alive = true;
-        let busy = false;
-        const timer = setInterval(function () {
-          if (busy || !alive) return;
-          busy = true;
-          Promise.all(sensors.map(function (b) {
-            const watchPath = (b.config && b.config.watchPath) || '';
-            return Promise.resolve()
-              .then(function () {
-                const scopeId = resolveObservedSessionId(b);
-                if (!scopeId) return null;
-                return wf.list(scopeId, watchPath, undefined);
-              })
-              .then(function (listing) {
-                if (!alive) return null;
-                const res = listing && listing.ok !== false ? (listing.value || listing) : null;
-                const entries = res && (res.entries || res.items || res.files);
-                if (!Array.isArray(entries)) return null;
-                return entries.map(function (e) {
-                  return (e.name || '') + ':' + String(e.mtimeMs || e.mtime || 0) + ':' + String(e.size || 0);
-                }).sort().join('|');
-              })
-              .catch(function () { return null; })
-              .then(function (fp) {
-                if (!alive || fp === null || fp === undefined) return;
-                const prev = sensorFileRef.current[b.id];
-                sensorFileRef.current[b.id] = fp;
-                if (prev !== undefined && prev !== fp) fireSensorSignal(b.id, '文件变更传感器');
-              });
-          })).then(function () { busy = false; }).catch(function () { busy = false; });
-        }, 5000);
-        return function () {
-          alive = false;
-          clearInterval(timer);
-        };
-      }, [bucket.placed, currentColony]);
-
-      React.useEffect(function () {
-        const wires = (bucket.wires || []).filter(function (w) { return w.kind === 'signal'; });
-        if (!wires.length) return;
-        const prev = prevRunRef.current;
-        // 信号源可以是绑定建筑（placed id）——先解析回它认领的会话
-        const boundByPlaced = {};
-        (bucket.placed || []).forEach(function (p) {
-          if (p.boundSessionId) boundByPlaced[p.id] = p.boundSessionId;
-        });
-        // V7.3 信号扇出：边沿状态按"线"（w.id）记，不按源记——
-        // 1 源 → N 下游各自独立观测完成边沿；此前按 from 记，
-        // 第一条线把边沿吞掉后其余线永远读不到 was=true（只有一路被激活）
-        const fired = [];
-        const unlocked = [];
-        const stopped = [];
-        wires.forEach(function (w) {
-          const srcId = boundByPlaced[w.from] || w.from;
-          const fromRow = rows.find(function (r) { return r.id === srcId; });
-          if (!fromRow) return;
-          const key = w.id || (w.from + '>' + w.to);
-          const was = prev[key];
-          // 细化探测（V7.1）：决策中（pendingInteraction）也算"还在忙"——
-          // 完成边沿只在真正跑完（而非陷入决策暂停）时才向下游放行
-          const busy = fromRow.running === true || Boolean(fromRow.pendingInteraction);
-          prev[key] = busy;
-          if (was === undefined) return; // 首次观测只记电平，不动作
-          const rising = !was && busy;
-          const falling = was === true && !busy;
-          if (!rising && !falling) return;
-          const toB = buildingsById[w.to];
-          if (!toB) return;
-          const label = toB.title || toB.id;
-          const raw = toB.kind === 'placed' ? placedById[toB.id] : null;
-          if (raw && raw.typeId === 'probe.model') {
-            // V7.5 探测建筑的「启动探测」信号口：源完成边沿（下降沿）→ 自动探测
-            if (falling) {
-              pulseSignal(w.id);
-              probeModel(toB.id);
-            }
-            return;
-          }
-          if (raw && raw.typeId === 'logic.switch2') {
-            if ((raw.config && raw.config.mode) === '条件电平') {
-              // 条件电平模式：条件源电平变化（升/降沿都算）→ 实时重选
-              if (rising || falling) applyConditionalSwitch(raw);
-              return;
-            }
-            if (falling) {
-              pulseSignal(w.id);
-              releaseSwitch(raw, w);
-            }
-            return;
-          }
-          if (raw && raw.typeId === 'container.subagentSlot') {
-            // 派生信号：任一边沿 → 向父会话请求按槽位模板派生子代理
-            pulseSignal(w.id);
-            const pw2 = (bucket.wires || []).find(function (w2) {
-              return w2.kind === 'subagentSlot' && w2.from === raw.id;
-            });
-            const parentB = pw2 ? buildingsById[pw2.to] : null;
-            if (parentB && parentB.boundSessionId) {
-              sendPrompt(parentB.boundSessionId,
-                '〔子代理槽】请按接入的子代理槽模板派生一个子代理执行任务。');
-              fired.push(label + '→派生');
-            } else {
-              setHint('🤖 槽位未接入已认领的会话建筑，无法请求派生');
-            }
-            return;
-          }
-          // portMode 电平模式（V7.3）：高=运行（源开跑→下游激活）；低=停止（源停下→取消下游活动轮）
-          const levelMode = Boolean(raw && raw.config
-            && raw.config.portMode === '电平：高=运行 低=停止');
-          if (levelMode) {
-            if (rising) {
-              if (toB.kind === 'placed' && raw) {
-                fired.push(label);
-                pulseSignal(w.id);
-                activatePlaced(raw);
-              } else if (toB.kind === 'session') {
-                const scfg = (bucket.sessionConfigs || {})[toB.id] || {};
-                const modelSpec = parseModelSpec(scfg.model) || connectedModelSpec(toB.id);
-                if (scfg.prompt) sendPrompt(toB.id, scfg.prompt, modelSpec);
-                else sendPrompt(toB.id, '（信号自动激活）继续', modelSpec);
-                fired.push(label);
-                pulseSignal(w.id);
-              }
-            } else if (falling) {
-              pulseSignal(w.id);
-              const stopId = (toB.kind === 'placed' && raw && raw.boundSessionId)
-                || (toB.kind === 'session' ? toB.id : null);
-              if (!stopId) return;
-              const cancelApi = state.remote && state.remote.session && state.remote.session.cancel;
-              if (!cancelApi) { setHint('⏹ 低电平停止：session.cancel 不可用'); return; }
-              stopped.push(label);
-              Promise.resolve()
-                .then(function () { return cancelApi({ sessionId: stopId }); })
-                .then(function (res) {
-                  if (res && res.ok === false) setHint('⏹ 停止失败（' + label + '）：' + snippet(res, 140));
-                })
-                .catch(function (err) {
-                  setHint('⏹ 停止失败（' + label + '）：' + String((err && err.message) || err));
-                });
-            }
-            return;
-          }
-          if (!falling) return; // 边沿触发（默认）：只在完成（下降沿）激活下游
-          if (toB.kind === 'placed') {
-            const trigger = (raw && raw.config && raw.config.trigger) || '启动';
-            if (trigger !== '启动') {
-              unlocked.push(label);
-            } else if (raw) {
-              fired.push(label);
-              pulseSignal(w.id);
-              activatePlaced(raw);
-            }
-          } else if (toB.kind === 'session') {
-            const scfg = (bucket.sessionConfigs || {})[toB.id] || {};
-            const modelSpec = parseModelSpec(scfg.model) || connectedModelSpec(toB.id);
-            if (scfg.prompt) sendPrompt(toB.id, scfg.prompt, modelSpec);
-            else sendPrompt(toB.id, '（信号自动激活）继续', modelSpec);
-            fired.push(label);
-            pulseSignal(w.id);
-          }
-        });
-        if (fired.length) setHint('🔁 信号激活 → ' + fired.join('、'));
-        else if (stopped.length) setHint('⏹ 低电平停止 → ' + stopped.join('、'));
-        else if (unlocked.length) setHint('🔓 解锁信号 → ' + unlocked.join('、') + '（等待人工启动）');
-      }, [rows, bucket.wires]);
 
       function handleConnectClick(b) {
         const def = defOfBuilding(b);
@@ -1768,7 +1115,6 @@ import { computePreview, collectPromptTexts, parseModelSpec, connectedModelSpec,
         ? rows.find(function (r) { return r.id === dialogSessionId; })
         : null;
       const tokenRateRef = React.useRef({ lastSum: null, lastTs: 0, rate: null });
-      const prevRunRef = React.useRef({});
       const rowsForRef = React.useRef([]);
       React.useEffect(function () { rowsForRef.current = rowsFor; }, [rowsFor]);
       React.useEffect(function () {
@@ -1792,31 +1138,16 @@ import { computePreview, collectPromptTexts, parseModelSpec, connectedModelSpec,
       // V7.6 电平判定（显示与切换器「条件电平」模式共用）：
       // 手动开关 ON=持续高；探针输出=上次判活结果保持（可用=高/不可用=低，未探测=低）；
       // 会话源=running/决策中；其余瞬时器件平时低（放电走脉冲）
-      function signalLevelOfWire(w) {
-        const srcPlaced = placedById[w.from];
-        if (srcPlaced && srcPlaced.typeId === 'logic.switch') {
-          return Boolean(srcPlaced.config && srcPlaced.config.on);
-        }
-        if (srcPlaced && srcPlaced.typeId === 'probe.model') {
-          return Boolean(srcPlaced.config && srcPlaced.config.result === '可用');
-        }
-        const bound = srcPlaced && srcPlaced.boundSessionId;
-        const srcId = bound || w.from;
-        const row = rows.find(function (r) { return r.id === srcId; });
-        return Boolean(row && (row.running || row.pendingInteraction));
-      }
+      // 电平/脉冲显示面（Host 运行态镜像，只读；V7.1 本地计算已下线）
       const signalLevelByWire = {};
-      bucket.wires.forEach(function (w) {
+      (bucket.wires || []).forEach(function (w) {
         if (w.kind !== 'signal') return;
-        signalLevelByWire[w.id] = signalLevelOfWire(w) ? 'high' : 'low';
+        const lv = runtimeSnap && runtimeSnap.levels ? runtimeSnap.levels[w.id] : false;
+        signalLevelByWire[w.id] = lv ? 'high' : 'low';
       });
-      const signalPulseRef = React.useRef({});
-      const [signalPulseVersion, setSignalPulseVersion] = React.useState(0);
-      function pulseSignal(wireId) {
-        if (!wireId) return;
-        signalPulseRef.current[wireId] = Date.now() + 1500;
-        setSignalPulseVersion(function (v) { return v + 1; });
-      }
+      const signalPulseRef = runtimeSnap && runtimeSnap.pulseIds ? runtimeSnap.pulseIds : {};
+      const [signalPulseVersion] = React.useState(0);
+      void signalPulseVersion;
       const selectedWire = selectedWireId
         ? bucket.wires.find(function (w) { return w.id === selectedWireId; })
         : null;
@@ -2166,7 +1497,31 @@ import { computePreview, collectPromptTexts, parseModelSpec, connectedModelSpec,
                 setSelectedId(null);
               },
               onOpenDialog: function (id) { setDialogSessionId(id); },
-              onProbeModel: function (placedId) { probeModel(placedId); },
+              onProbeModel: function (placedId) {
+                apiManual('probe', currentKey, placedId).then(function (res) {
+                  setHint(res && res.ok ? '🛰 探测已请求（结果经运行态返回）' : '探测失败：' + String((res && res.hint) || ''));
+                  fetchState(true);
+                });
+              },
+              onResetRunMode: function (placedId) {
+                apiManual('reset', currentKey, placedId).then(function (res) {
+                  setHint(res && res.ok ? '♻️ 已复原（自动化可再次激活）' : '复原失败');
+                  fetchState(true);
+                });
+              },
+              runtimeState: runtimeSnap,
+              onPortConfig: function (placedId, portId, patch) {
+                updateBucket({
+                  placed: bucket.placed.map(function (bb) {
+                    if (bb.id !== placedId) return bb;
+                    const cfg = Object.assign({}, bb.config);
+                    const ports = Object.assign({}, cfg.ports);
+                    ports[portId] = Object.assign({}, ports[portId] || {}, patch);
+                    cfg.ports = ports;
+                    return Object.assign({}, bb, { config: cfg });
+                  }),
+                });
+              },
               onUpdateWire: function (wireId, patch) {
                 updateBucket({
                   wires: bucket.wires.map(function (w) {

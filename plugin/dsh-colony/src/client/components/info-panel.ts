@@ -4,7 +4,7 @@
 import React from 'react';
 const h = React.createElement;
 import { styles } from '../styles/styles';
-import { WIRE_KINDS, SESSION_CONFIG_FIELDS, CONFIG_FIELDS } from '../game/registry-glue';
+import { WIRE_KINDS, SESSION_CONFIG_FIELDS, CONFIG_FIELDS, defOfBuilding } from '../game/registry-glue';
 import { pendingKindLabel, statusColor, snippet } from '../game/helpers';
     function InfoPanel(props) {
       const target = props.target;
@@ -262,6 +262,52 @@ import { pendingKindLabel, statusColor, snippet } from '../game/helpers';
               props.onConfig(target.placed.id, f.key, value);
             }));
           });
+        }
+        // 「接口」分区（信号系统 v2）：概览中开关端口显示、切换边沿/电平模式
+        const portsDef = defOfBuilding(target.placed);
+        const portsDecl = portsDef && portsDef.ports;
+        const hasConfigurable = portsDecl && portsDecl.in.concat(portsDecl.out).some(function (p) { return p.configurable; });
+        if (hasConfigurable) {
+          body.push(h('div', { style: styles.configSection }, '接口'));
+          portsDecl.in.concat(portsDecl.out).forEach(function (p) {
+            if (!p.configurable) return;
+            const pcfg = (cfg.ports && cfg.ports[p.id]) || {};
+            const visible = pcfg.visible !== undefined ? pcfg.visible : (p.configurable.visible ? p.configurable.visible.default : true);
+            const mode = pcfg.mode !== undefined ? pcfg.mode : (p.configurable.mode ? p.configurable.mode.default : undefined);
+            if (p.configurable.visible) {
+              body.push(h('label', { style: [{ display: 'flex', alignItems: 'center', gap: 6 }] },
+                h('input', {
+                  type: 'checkbox',
+                  checked: visible,
+                  onChange: function (event) {
+                    props.onPortConfig(target.placed.id, p.id, { visible: event.target.checked });
+                  },
+                }),
+                (p.carrier === 'level' ? '📶 ' : '⚡ ') + p.label,
+              ));
+            }
+            if (p.configurable.mode) {
+              body.push(h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)', margin: '4px 0' } },
+                '模式：' + (mode === 'level' ? '📶 电平（高=运行 低=停止）' : '⚡ 边沿（完成/上升沿激活）'),
+                h('button', {
+                  style: [styles.buildBtn, { marginLeft: 8, fontSize: 11, padding: '2px 8px' }],
+                  onClick: function () {
+                    props.onPortConfig(target.placed.id, p.id, { mode: mode === 'level' ? 'edge' : 'level' });
+                  },
+                }, '切换'),
+              ));
+            }
+          });
+          body.push(h('div', { style: styles.islandHint },
+            '接口改动即刻生效：隐藏的端口不再收发信号线。'));
+        }
+        // 一次性耗尽 → 复原入口（自动化不再激活，手动复原解锁）
+        const rt = props.runtimeState;
+        if (rt && rt.exhausted && rt.exhausted[target.placed.id]) {
+          body.push(h('button', {
+            style: [styles.buildBtn, { marginTop: 6, borderColor: 'var(--dsw-alias-state-warn-primary)' }],
+            onClick: function () { if (props.onResetRunMode) props.onResetRunMode(target.placed.id); },
+          }, '♻️ 已耗尽（一次性）— 点击复原'));
         }
         const inputPromptWires = (props.wires || []).filter(function (w) {
           return w.kind === 'prompt' && w.to === target.placed.id;

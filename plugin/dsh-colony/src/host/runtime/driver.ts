@@ -79,6 +79,8 @@ export class AutomationRuntime {
   private readonly fileChanged = new Map<string, true>();
   private readonly dirtyRuntime = new Set<string>();
   private readonly recentHints: string[] = [];
+  /** 最近一次扫描的脉冲线（页面行进动画用，key=wsKey） */
+  private readonly lastPulses = new Map<string, string[]>();
   private scanning = false;
   private scanQueued = false;
   private started = false;
@@ -222,10 +224,12 @@ export class AutomationRuntime {
 
   /* ---------- /api/colony/runtime ---------- */
 
-  snapshot(): { runtime: Record<string, RuntimeState>; hints: string[] } {
+  snapshot(): { runtime: Record<string, RuntimeState>; pulseListByWs: Record<string, string[]>; hints: string[] } {
     const runtime: Record<string, RuntimeState> = {};
     for (const [key, state] of this.states) runtime[key] = state;
-    return { runtime, hints: [...this.recentHints] };
+    const pulseListByWs: Record<string, string[]> = {};
+    for (const [key, ids] of this.lastPulses) pulseListByWs[key] = ids;
+    return { runtime, pulseListByWs, hints: [...this.recentHints] };
   }
 
   getRuntime(wsKey: string): unknown {
@@ -277,6 +281,7 @@ export class AutomationRuntime {
           continue;
         }
         this.states.set(wsKey, out.state);
+        this.lastPulses.set(wsKey, out.pulses.map((p) => p.wireId));
         if (out.hints.length) {
           for (const hint of out.hints) this.pushHint(hint);
         }
