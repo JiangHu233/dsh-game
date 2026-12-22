@@ -20,6 +20,12 @@ import { AutomationRuntime } from './runtime/driver';
 import { createAwarenessCache, refreshAwareness } from './awareness';
 import { registerPeerAwarenessSection } from './prompt/sections/peer-awareness';
 
+/**
+ * 必需服务注入（cordis 语义：激活期解析，缺失即 fatal load failure —— 见 04 §四）。
+ * 只列已验证存在于宿主 cordis 容器的服务（V7.1 同款 7 个）。
+ * 其余能力（投影 / 模型判活 / 文件指纹 / live 会话句柄）为可选增强：
+ * 经 ctx.get 运行时探测（不存在返回 null，不致命），拿不到自动降级。
+ */
 export const inject = [
   'storageDomain',
   'webServer',
@@ -28,10 +34,6 @@ export const inject = [
   'systemPrompt',
   'sessionController',
   'workspaceChanges',
-  'sessionProjections',
-  'llm',
-  'workspaceFiles',
-  'sessions',
 ];
 
 export function apply(ctx: HostContext) {
@@ -69,12 +71,30 @@ export function apply(ctx: HostContext) {
 
   /* ---------- 自动化运行时 ---------- */
 
+  // 可选增强服务：cordis ctx.get 是安全解析（不存在/未激活返回 null，不抛错、不 fatal）。
+  // 这四个不进 inject —— 第三方 profile 不保证它们作为 cordis 服务存在（本次 fatal 的教训）。
+  const optionalService = (name: string): unknown => {
+    try {
+      const getter = (ctx as unknown as { get?: (n: string) => unknown }).get;
+      return typeof getter === 'function' ? getter.call(ctx, name) : null;
+    } catch {
+      return null;
+    }
+  };
+  const optional = {
+    sessionProjections: optionalService('sessionProjections') as import('./types/dsh').SessionProjectionsService | null,
+    llm: optionalService('llm') as import('./types/dsh').LlmService | null,
+    workspaceFiles: optionalService('workspaceFiles') as import('./types/dsh').WorkspaceFilesService | null,
+    sessions: optionalService('sessions') as import('./types/dsh').SessionsService | null,
+  };
+
   const driver = new AutomationRuntime({
     ctx,
     lifecycle,
     getDomain: () => domain,
     loadAllBuckets,
     patchBucket,
+    optional,
   });
 
   /* ---------- HTTP 桥 ---------- */

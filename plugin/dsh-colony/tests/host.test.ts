@@ -252,6 +252,7 @@ test('driver.manualActivate：未认领建筑创建会话并回填绑定', async
     getDomain: () => null,
     loadAllBuckets: async () => buckets,
     patchBucket: async (_key, patch) => { buckets.ws1 = patch(buckets.ws1); },
+    optional: {},
   });
 
   const result = await runtime.manualActivate('ws1', 'b1');
@@ -278,6 +279,7 @@ test('driver.manualReset：清除一次性耗尽', async () => {
     getDomain: () => null,
     loadAllBuckets: async () => buckets,
     patchBucket: async () => {},
+    optional: {},
   });
   // 直接注入完整耗尽态（模拟上次会话遗留）
   const fullState = { ...{ levels: {}, latch: {}, counters: {}, delayUntil: {}, levelMem: {}, busyMem: {}, probe: {}, switchPass: {} }, exhausted: { b1: 1 } };

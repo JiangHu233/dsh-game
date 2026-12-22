@@ -62,6 +62,14 @@ const turnWatchDefinition = {
   },
 };
 
+/** 可选增强服务（运行时探测，不进 inject —— 缺失自动降级，不致命）。 */
+export interface OptionalServices {
+  sessionProjections?: HostContext['sessionProjections'] | null;
+  llm?: HostContext['llm'] | null;
+  workspaceFiles?: HostContext['workspaceFiles'] | null;
+  sessions?: HostContext['sessions'] | null;
+}
+
 export interface DriverDeps {
   ctx: HostContext;
   lifecycle: Lifecycle;
@@ -69,6 +77,7 @@ export interface DriverDeps {
   loadAllBuckets: () => Promise<Record<string, StoredBucket>>;
   /** 合并持久化：重读 bucket → 改字段 → parse → put（不整桶覆盖页面并发写） */
   patchBucket: (wsKey: string, patch: (bucket: StoredBucket) => StoredBucket) => Promise<void>;
+  optional: OptionalServices;
 }
 
 export class AutomationRuntime {
@@ -94,7 +103,7 @@ export class AutomationRuntime {
   async start(): Promise<void> {
     if (this.started) return;
     this.started = true;
-    const { lifecycle, ctx } = this.deps;
+    const { lifecycle, ctx, optional: opt } = this.deps;
 
     // 从存档种子运行态
     try {
@@ -115,7 +124,7 @@ export class AutomationRuntime {
     } catch (error) {
       logWarn('runtime: agent/status 订阅失败', errorMessage(error));
     }
-    const proj = ctx.sessionProjections;
+    const proj = opt.sessionProjections;
     if (proj) {
       try {
         lifecycle.add(proj.onChanged(() => this.scheduleScan()));
@@ -171,7 +180,7 @@ export class AutomationRuntime {
 
   /** 自注册 turn 投影：完成/失败沿的 Host 侧事实源。 */
   private registerTurnWatch(): void {
-    const proj = this.deps.ctx.sessionProjections;
+    const proj = this.deps.optional.sessionProjections;
     if (!proj) return;
     try {
       void proj
@@ -348,8 +357,8 @@ export class AutomationRuntime {
       const running = Boolean(item && item.running);
       let pending = this.pendingApprovals.get(id)?.size ? true : false;
       try {
-        const live = this.deps.ctx.sessions?.get(id);
-        const proj = this.deps.ctx.sessionProjections?.getProjections(live, ['userQuestions']);
+        const live = this.deps.optional.sessions?.get(id);
+        const proj = this.deps.optional.sessionProjections?.getProjections(live, ['userQuestions']);
         const uq = proj?.values?.userQuestions as { active?: unknown[] } | undefined;
         if (uq && Array.isArray(uq.active) && uq.active.length > 0) pending = true;
       } catch { /* 投影不可读时按无待决 */ }
@@ -362,7 +371,7 @@ export class AutomationRuntime {
   private isFailedSession(sessionId: string): boolean {
     try {
       if (!this.turnWatchHandle || !this.turnWatchHandle.stateOf) return false;
-      const live = this.deps.ctx.sessions?.get(sessionId);
+      const live = this.deps.optional.sessions?.get(sessionId);
       const state = this.turnWatchHandle.stateOf(live);
       return Boolean(state && state.lastEnd && state.lastEnd.kind === 'error');
     } catch {
@@ -373,7 +382,7 @@ export class AutomationRuntime {
   /* ---------- 传感器轮询 ---------- */
 
   private async pollSensors(): Promise<void> {
-    const wf = this.deps.ctx.workspaceFiles;
+    const wf = this.deps.optional.workspaceFiles;
     if (!wf || !wf.list) return;
     let buckets: Record<string, StoredBucket>;
     try {
@@ -603,7 +612,7 @@ export class AutomationRuntime {
     if (this.probeResults.get(raw.id)) {
       this.probeResults.delete(raw.id); // 允许重测同一建筑（at 变化驱动）
     }
-    this.deps.ctx.llm?.isModelInCatalog(spec.provider, spec.model).then((found) => {
+    this.deps.optional.llm?.isModelInCatalog(spec.provider, spec.model).then((found) => {
       this.probeResults.set(raw.id, { result: found ? '可用' : '不可用', at: Date.now() });
       this.scheduleScan();
     }).catch((error: unknown) => {
