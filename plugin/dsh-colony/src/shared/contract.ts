@@ -22,6 +22,10 @@ export const ROUTE_PURGE = '/api/colony/purge';
 export const ROUTE_PRESETS = '/api/colony/presets';
 /** D 阶段启用：Host 自动化运行态（页面只读）。 */
 export const ROUTE_RUNTIME = '/api/colony/runtime';
+/** 手动操作（页面按钮 → Host 执行器，单一执行方）。 */
+export const ROUTE_ACTIVATE = '/api/colony/activate';
+export const ROUTE_PROBE = '/api/colony/probe';
+export const ROUTE_RESET = '/api/colony/reset';
 
 /* ---------- 浏览器本地键（行为保持红线） ---------- */
 export const LS_LAYOUT_KEY = 'dsh.colony.layout.v2';
