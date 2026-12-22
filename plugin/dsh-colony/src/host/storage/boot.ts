@@ -66,6 +66,3 @@ export function bootStorage<R extends { path: string }>(
   };
   boot();
 }
-
-/** 全部域依赖路由的路径清单（boot 成功才注册）。 */
-export const DOMAIN_ROUTES = [ROUTE_STATE, ROUTE_PURGE, ROUTE_PRESETS, ROUTE_RUNTIME, ROUTE_ACTIVATE, ROUTE_PROBE, ROUTE_RESET];
