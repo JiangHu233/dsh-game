@@ -476,7 +476,8 @@ export class AutomationRuntime {
     const cfg = (raw.config || {}) as { model?: string; preset?: string };
     const text = placedPromptText({ wires: bundle.wires, placedById: bundle.placedById }, raw);
     const modelSpec =
-      parseModelSpec(cfg.model) || connectedModelSpec({ wires: bundle.wires, placedById: bundle.placedById }, raw.id);
+      // 连线优先（统一规则）：模型线 > 建筑自身配置
+      connectedModelSpec({ wires: bundle.wires, placedById: bundle.placedById }, raw.id) || parseModelSpec(cfg.model);
 
     if (raw.boundSessionId) {
       // 已认领 → 向同一会话重发 prompt（多次性复用，绝不另开新会话）

@@ -109,6 +109,13 @@ import { tr } from '../i18n/dict';
                   h('div', { style: styles.sessionTitle }, ws.title || ws.name || ('存档 ' + (index + 1))),
                   h('div', { style: styles.sessionMeta }, ws.path || ''),
                   h('div', { style: styles.sessionMeta }, '💬 ' + count + ' · 点击进入殖民地 →'),
+                  h('button', {
+                    style: [styles.buildBtn, { marginTop: 6, fontSize: 11 }],
+                    onClick: function (event) {
+                      event.stopPropagation();
+                      if (props.onSyncDisk) props.onSyncDisk(ws, key);
+                    },
+                  }, '🔄 同步磁盘'),
                 );
               }),
         h('details', { style: styles.rawDetails },
