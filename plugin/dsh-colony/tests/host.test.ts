@@ -161,7 +161,7 @@ test('boot：open 成功注册全部路由并回调', async () => {
   lifecycle.dispose();
 });
 
-test('boot：already-open 只注册不依赖域的路由（降级存活）', async () => {
+test('boot：already-open 不重复注册（旧实例仍在服务，幂等语义）', async () => {
   const lifecycle = new Lifecycle();
   const registered: string[] = [];
   const ctx = fakeCtx({
@@ -179,7 +179,7 @@ test('boot：already-open 只注册不依赖域的路由（降级存活）', asy
     () => { throw new Error('should not open'); },
   );
   await new Promise((r) => setTimeout(r, 20));
-  assert.deepEqual(registered.sort(), ['/api/colony/activate', '/api/colony/purge'], '只有 purge/手动路由立即可用');
+  assert.deepEqual(registered, [], '旧实例仍在服务全部路由，不重复注册（幂等）');
   lifecycle.dispose();
 });
 
