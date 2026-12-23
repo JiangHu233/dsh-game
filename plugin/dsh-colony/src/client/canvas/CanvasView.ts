@@ -7,6 +7,7 @@ import { styles } from '../styles/styles';
 import { REGISTRY, WIRE_KINDS, defOfBuilding } from '../game/registry-glue';
 import { statusColor, snippet } from '../game/helpers';
 import { tr } from '../i18n/dict';
+import { effectivePorts } from '../../shared/definitions/ports';
     /* ---------- canvas scene (unchanged core from V2.5) ---------- */
 
     const Z_MIN = 10;
@@ -695,10 +696,14 @@ import { tr } from '../i18n/dict';
               ctx.globalAlpha = baseAlpha;
             }
           };
-          (def.portsIn || []).forEach(function (p) {
+          // 实例解析后的可见口（互斥组：隐藏口不画）
+          const effPorts = effectivePorts(b.typeId, def.ports, b.config);
+          (effPorts.portsIn || effPorts.in || []).forEach(function (p) {
+            if (p.visible === false) return;
             drawNub(sx + p.x * pw, sy + p.y * ph, 'in', p.kind, p.label);
           });
-          (def.portsOut || []).forEach(function (p) {
+          (effPorts.portsOut || effPorts.out || []).forEach(function (p) {
+            if (p.visible === false) return;
             drawNub(sx + p.x * pw, sy + p.y * ph, 'out', p.kind, p.label);
           });
         }

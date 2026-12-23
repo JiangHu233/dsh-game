@@ -5,6 +5,7 @@ import React from 'react';
 const h = React.createElement;
 import { styles } from '../styles/styles';
 import { WIRE_KINDS, SESSION_CONFIG_FIELDS, CONFIG_FIELDS, defOfBuilding } from '../game/registry-glue';
+import { effectivePorts } from '../../shared/definitions/ports';
 import { pendingKindLabel, statusColor, statusBadge, snippet } from '../game/helpers';
     function InfoPanel(props) {
       const target = props.target;
@@ -263,11 +264,13 @@ import { pendingKindLabel, statusColor, statusBadge, snippet } from '../game/hel
             }));
           });
         }
-        // 「接口」分区（信号系统 v2）：概览中开关端口显示、切换边沿/电平模式；
+        // 「接口」分区（信号系统 v2）：读 effectivePorts 解析值（真实 visible/mode）；
         // 互斥组（exclusiveGroup）渲染为模式切换行——组内恰一个口可见
         const portsDef = defOfBuilding(target.placed);
-        const portsDecl = portsDef && portsDef.ports;
-        const allPorts = portsDecl ? portsDecl.in.concat(portsDecl.out) : [];
+        const effPorts = portsDef
+          ? effectivePorts(target.placed.typeId, portsDef.ports, cfg)
+          : { in: [], out: [] };
+        const allPorts = effPorts.in.concat(effPorts.out);
         const hasConfigurable = allPorts.some(function (p) { return p.configurable; });
         if (hasConfigurable) {
           body.push(h('div', { style: styles.configSection }, '接口'));
@@ -275,14 +278,11 @@ import { pendingKindLabel, statusColor, statusBadge, snippet } from '../game/hel
           allPorts.forEach(function (p) {
             if (p.exclusiveGroup) { (groups[p.exclusiveGroup] = groups[p.exclusiveGroup] || []).push(p); return; }
             if (!p.configurable) return;
-            const pcfg = (cfg.ports && cfg.ports[p.id]) || {};
-            const visible = pcfg.visible !== undefined ? pcfg.visible : (p.configurable.visible ? p.configurable.visible.default : true);
-            const mode = pcfg.mode !== undefined ? pcfg.mode : (p.configurable.mode ? p.configurable.mode.default : undefined);
             if (p.configurable.visible) {
               body.push(h('label', { style: [{ display: 'flex', alignItems: 'center', gap: 6 }] },
                 h('input', {
                   type: 'checkbox',
-                  checked: visible,
+                  checked: p.visible,
                   onChange: function (event) {
                     props.onPortConfig(target.placed.id, { [p.id]: { visible: event.target.checked } });
                   },
@@ -292,17 +292,17 @@ import { pendingKindLabel, statusColor, statusBadge, snippet } from '../game/hel
             }
             if (p.configurable.mode) {
               body.push(h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)', margin: '4px 0' } },
-                '模式：' + (mode === 'level' ? '📶 电平（高=运行 低=停止）' : '⚡ 边沿（完成/上升沿激活）'),
+                '模式：' + (p.mode === 'level' ? '📶 电平（高=运行 低=停止）' : '⚡ 边沿（完成/上升沿激活）'),
                 h('button', {
                   style: [styles.buildBtn, { marginLeft: 8, fontSize: 11, padding: '2px 8px' }],
                   onClick: function () {
-                    props.onPortConfig(target.placed.id, { [p.id]: { mode: mode === 'level' ? 'edge' : 'level' } });
+                    props.onPortConfig(target.placed.id, { [p.id]: { mode: p.mode === 'level' ? 'edge' : 'level' } });
                   },
                 }, '切换'),
               ));
             }
           });
-          // 互斥组 → 模式切换行
+          // 互斥组 → 模式切换行（shown = 解析后 visible 的口）
           Object.keys(groups).forEach(function (gid) {
             const list = groups[gid];
             if (list.length < 2) return;

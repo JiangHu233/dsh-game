@@ -207,6 +207,10 @@ export class AutomationRuntime {
     if (!bucket) return { ok: false, hint: '存档不存在' };
     const raw = (bucket.placed || []).find((b) => b && b.id === buildingId);
     if (!raw) return { ok: false, hint: '建筑不存在' };
+    // 手动启动语义只属于会话建筑（其他器件没有「启动」概念）
+    if (raw.typeId !== 'session.building') {
+      return { ok: false, hint: '只有会话建筑支持手动启动（该器件由信号自动驱动）' };
+    }
     const ctxBundle = await this.bundleOf(wsKey, bucket);
     await this.executeActivate(wsKey, ctxBundle, raw, true);
     return { ok: true };

@@ -1069,15 +1069,8 @@ import { computePreview, collectPromptTexts, parseModelSpec, connectedModelSpec,
         // 选源：校验出口（含概览隐藏口拦截）
         if (!connectFrom) {
           const srcRaw = placedById[b.id];
-          const r = canConnect({
-            srcPorts: effectivePorts(b.typeId, def.ports, srcRaw && srcRaw.config),
-            dstPorts: { in: [], out: [] },
-            wires: bucket.wires,
-            attempt: { kind: connectKind, from: b.id, to: b.id },
-          });
-          void r;
-          const outPorts = (def.ports && def.ports.out) || [];
-          const visibleOut = outPorts.filter(function (p) { return p.visible !== false; });
+          const srcPorts = effectivePorts(b.typeId, def.ports, srcRaw && srcRaw.config);
+          const visibleOut = srcPorts.out.filter(function (p) { return p.visible; });
           if (!visibleOut.some(function (p) { return p.kind === connectKind || p.kind === 'any'; })) {
             setHint('该建筑不能输出「' + WIRE_KINDS[connectKind].label + '」（或该口已在概览接口中隐藏）');
             return;
@@ -1093,7 +1086,7 @@ import { computePreview, collectPromptTexts, parseModelSpec, connectedModelSpec,
         // 统一校验（shared canConnect）：隐藏口 / 脉冲→电平口 / 重复 / 单入口占用
         const srcRaw = placedById[connectFrom];
         const dstRaw = placedById[b.id];
-        const srcDef2 = defOfBuilding(srcRaw ? srcRaw.typeId : null);
+        const srcDef2 = defOfBuilding(srcRaw);
         const rejection = canConnect({
           srcPorts: effectivePorts(srcRaw ? srcRaw.typeId : '', srcDef2 && srcDef2.ports, srcRaw && srcRaw.config),
           dstPorts: effectivePorts(b.typeId, def.ports, dstRaw && dstRaw.config),

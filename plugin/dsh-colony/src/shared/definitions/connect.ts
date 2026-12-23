@@ -25,7 +25,8 @@ export interface ConnectAttempt {
 
 function pickPort(ports: EffectivePort[], kind: WireKind, id?: string): EffectivePort | null {
   if (id) return ports.find((p) => p.id === id) || null;
-  return ports.find((p) => p.kind === kind || p.kind === 'any') || null;
+  // 默认选择只落在可见口（隐藏口不收发；显式连隐藏口由 port-hidden 分支提示）
+  return ports.find((p) => (p.kind === kind || p.kind === 'any') && p.visible) || null;
 }
 
 export function canConnect(params: {

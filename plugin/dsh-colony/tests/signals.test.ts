@@ -487,3 +487,35 @@ test('运行态可序列化往返（JSON）', () => {
   assert.deepEqual(round, s1.state);
   assert.deepEqual(emptyRuntimeState().levels, {});
 });
+
+test('互斥组模式切换（求值层）：隐藏口判死线，可见口工作', () => {
+  const mk = (mode: string) => [
+    b('P', 'probe.model', { config: { trigger: '可用时', ports: { level: { visible: mode === 'level' }, pulse: { visible: mode === 'pulse' } } } }),
+    b('B', 'session.building'),
+  ];
+  // level 线（默认模式）：
+  const wiresLv = [w('w1', 'signal', 'P', 'B', { fromPort: 'level' })];
+  const s0 = scanFromEmpty(mk('level'), wiresLv, {
+    now: 1000,
+    sessions: {},
+    probeResults: { P: { result: '可用', at: 1 } },
+  });
+  assert.equal(s0.actions.filter((a) => a.type === 'activate').length, 0, '电平出口只保持电平不放脉冲');
+
+  // 切到脉冲模式后：level 线判死（隐藏口），pulse 线正常放电
+  const wiresPulse = [w('w2', 'signal', 'P', 'B', { fromPort: 'pulse' })];
+  const p0 = scanFromEmpty(mk('pulse'), wiresPulse, {
+    now: 1000,
+    sessions: {},
+    probeResults: { P: { result: '可用', at: 1 } },
+  });
+  assert.equal(p0.actions.filter((a) => a.type === 'activate').length, 1, '脉冲模式放电激活');
+
+  // level 线在脉冲模式下：死线（无动作）
+  const s1 = scanFromEmpty(mk('pulse'), wiresLv, {
+    now: 1000,
+    sessions: {},
+    probeResults: { P: { result: '可用', at: 1 } },
+  });
+  assert.equal(s1.actions.length, 0, '隐藏口线不收发');
+});

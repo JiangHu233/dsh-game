@@ -295,3 +295,32 @@ test('readBody：拼接请求体', async () => {
   const req = fakeReq('hello');
   assert.equal(await readBody(req), 'hello');
 });
+
+test('driver.manualActivate：非会话建筑明确拒绝（不给切换器/门创建会话）', async () => {
+  const buckets: Record<string, StoredBucket> = {
+    ws1: { placed: [{ id: 'sw', typeId: 'logic.switch2', x: 0, y: 0 }], overrides: {}, wires: [], sessionConfigs: {}, dismissedSessionIds: [], camera: { x: 0, y: 0, zoom: 28 } },
+  };
+  const created: unknown[] = [];
+  const ctx = fakeCtx({
+    sessionController: {
+      list: async () => ({ items: [] }),
+      state: async () => ({ cursor: 0 }),
+      events: async () => ({ records: [] }),
+      create: async (req) => { created.push(req); return 'x'; },
+      prompt: async () => ({ accepted: true }),
+      cancel: async () => ({}),
+      selectModel: async () => ({}),
+    },
+  });
+  const runtime = new AutomationRuntime({
+    ctx,
+    lifecycle: new Lifecycle(),
+    getDomain: () => null,
+    loadAllBuckets: async () => buckets,
+    patchBucket: async () => {},
+    optional: {},
+  });
+  const r = await runtime.manualActivate('ws1', 'sw');
+  assert.deepEqual(r, { ok: false, hint: '只有会话建筑支持手动启动（该器件由信号自动驱动）' });
+  assert.equal(created.length, 0, '不创建会话');
+});

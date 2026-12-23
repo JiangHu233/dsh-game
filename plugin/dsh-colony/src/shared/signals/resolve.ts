@@ -78,32 +78,35 @@ export function resolveGraph(placed: PlacedBuilding[], wires: Wire[]): ResolvedG
     const dstPorts = dst ? ports(wire.to) : null;
     if (!src || !dst || !srcPorts || !dstPorts) continue;
 
-    // 源出口
+    // 源出口（默认选择只选可见口：互斥组隐藏口不收发信号线）
     let outlet: EffectivePort | null = null;
     if (wire.fromPort) {
       outlet = srcPorts.out.find((p) => p.id === wire.fromPort) || null;
     } else {
       const legacy = legacySensorOutlet(src);
       outlet =
-        (legacy && srcPorts.out.find((p) => p.id === legacy)) ||
-        srcPorts.out.find((p) => p.kind === 'signal') ||
+        (legacy && srcPorts.out.find((p) => p.id === legacy && p.visible)) ||
+        srcPorts.out.find((p) => p.kind === 'signal' && p.visible) ||
         null;
     }
-    // 目标入口
+    // 目标入口（同样只选可见口；switch2 旧 mode 映射校验可见性）
     let inlet: EffectivePort | null = null;
     if (wire.toPort) {
       inlet = dstPorts.in.find((p) => p.id === wire.toPort) || null;
     } else {
       const signalInlets = dstPorts.in.filter((p) => p.kind === 'signal');
-      if (signalInlets.length === 1) {
-        inlet = signalInlets[0];
-      } else if (dst.typeId === 'logic.switch2' && signalInlets.length > 1) {
-        // 旧 config.mode 映射：条件电平 → 条件口；否则触发口
+      const visibleInlets = signalInlets.filter((p) => p.visible);
+      if (dst.typeId === 'logic.switch2' && signalInlets.length > 1) {
+        // 旧 config.mode 映射：条件电平 → 条件口；否则触发口（隐藏则取组内另一口）
         const mode = dst.config ? (dst.config as { mode?: unknown }).mode : undefined;
         const want = mode === '条件电平' ? 'cond' : 'trigger';
-        inlet = signalInlets.find((p) => p.id === want) || signalInlets[0];
+        inlet = visibleInlets.find((p) => p.id === want) || visibleInlets[0] || null;
+      } else if (visibleInlets.length === 1) {
+        inlet = visibleInlets[0];
+      } else if (visibleInlets.length === 0) {
+        inlet = null;
       } else {
-        inlet = signalInlets[0] || null;
+        inlet = visibleInlets[0] || null;
       }
     }
     if (!outlet || !inlet || inlet.kind !== 'signal') continue;
